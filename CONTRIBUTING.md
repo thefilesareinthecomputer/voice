@@ -51,7 +51,8 @@ uv tool install --editable --constraints requirements.txt .
 
 Work happens on `develop`, and pull requests from other branches target `develop`.
 Dependabot opens version updates against `develop` too.
-Its security updates still open against `main`. After merging one, merge `main` into `develop`.
+Its security updates still open against `main`. After merging one, merge `main` into `develop`
+(`git merge --ff-only origin/main` when `develop` has no new commits, `git merge origin/main` when it has).
 
 `main` holds releases only. GitHub enforces this for everyone, admins included:
 
@@ -71,6 +72,14 @@ To release version `X.Y.Z`:
 git fetch origin
 git tag -a vX.Y.Z -m "voice vX.Y.Z" origin/main
 git push origin vX.Y.Z
+```
+
+6. Fast-forward `develop` to `main`, so `develop` holds the merge commit and the tag:
+
+```bash
+git switch develop
+git merge --ff-only origin/main
+git push origin develop
 ```
 
 Versions follow [Semantic Versioning](https://semver.org/).
