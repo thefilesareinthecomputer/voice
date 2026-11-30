@@ -7,7 +7,8 @@
     voice voices           list the speaking voices (pick one with speak --voice)
     voice listen           record until a pause, transcribe, print and copy to the clipboard
     voice listen --toggle  start recording in the background, or stop it and copy the text
-    voice chat             talk with Claude Code hands-free in this terminal; other options go to claude
+    voice chat             talk with Claude Code hands-free in this terminal; other options go to the agent
+    voice chat --codex     the same with Codex; also --copilot, --pi, --claude, or --harness PROGRAM
     voice setup            download the default models once; every other command runs offline
     voice calibrate        measure the room and your voice, and tune speech detection to this microphone
     voice shrink           write a 16-bit copy of the speech-to-text model: half the size, less memory
@@ -22,6 +23,7 @@ import argparse
 import math
 import os
 import sys
+from importlib import metadata
 
 from voice import models
 
@@ -41,9 +43,26 @@ def number(low: float, high: float):
     return parse
 
 
+CHAT_EXAMPLES = """examples:
+  voice chat                         talk with Claude Code
+  voice chat --continue              pick up the last Claude Code conversation in this folder
+  voice chat --codex resume --last   pick up the last Codex conversation
+  voice chat --copilot --continue    pick up the last Copilot conversation
+  voice chat --pi -- OPTIONS         everything after -- goes to the agent, even options voice also has
+"""
+
+
+def installed_version() -> str:
+    try:
+        return metadata.version("voice")
+    except metadata.PackageNotFoundError:
+        return "unknown"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="voice", description=__doc__.splitlines()[0],
                                      formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
+    parser.add_argument("--version", action="version", version=f"voice {installed_version()}")
     sub = parser.add_subparsers(dest="command", required=True)
 
     speak = sub.add_parser("speak", help="read text aloud")
@@ -78,14 +97,26 @@ def main(argv: list[str] | None = None) -> int:
                              "press; holds about 1.7 GB for the whole recording")
     listen.add_argument("--force", action="store_true", help="load even under critical memory pressure")
 
-    chat = sub.add_parser("chat", help="talk with Claude Code hands-free in this terminal",
-                          description="Runs claude with a spoken loop. Options voice does not know go to claude.")
+    # No guessing at shortened options: one voice does not know goes to the agent as typed.
+    chat = sub.add_parser("chat", help="talk with Claude Code, or another agent, hands-free in this terminal",
+                          description="Runs claude, or the agent chosen below, with a spoken loop. Options voice "
+                                      "does not know go to the agent unchanged, and so does everything after --.",
+                          epilog=CHAT_EXAMPLES, formatter_class=argparse.RawDescriptionHelpFormatter,
+                          allow_abbrev=False)
+    agent = chat.add_mutually_exclusive_group()
+    for name, title in (("claude", "Claude Code (the default)"), ("codex", "Codex"),
+                        ("copilot", "GitHub Copilot CLI"), ("pi", "Pi")):
+        agent.add_argument(f"--{name}", dest="harness", action="store_const", const=name, help=f"run {title}")
+    agent.add_argument("--harness", metavar="PROGRAM",
+                       help="run another agent that reports to voice chat itself; see docs/harness-contract.md "
+                            "in the voice repository")
     chat.add_argument("--force", action="store_true", help="load even under critical memory pressure")
     chat.add_argument("--silence", type=number(0.2, 30),
                       help="seconds of quiet that end your turn (default 3)")
     chat.add_argument("--toggle", action="store_true",
                       help="turn the loop of the running voice chat off or on; for a global keyboard shortcut")
-    chat.add_argument("--hook", action="store_true", help=argparse.SUPPRESS)  # run by Claude Code, not by hand
+    # run by the agent's hooks (Claude Code, Codex, Copilot), not by hand
+    chat.add_argument("--hook", action="store_true", help=argparse.SUPPRESS)
 
     sub.add_parser("setup", help="download the models, then check the speaker, microphone and Claude Code")
     sub.add_parser("calibrate", help="measure the room and your voice, and tune speech detection to this microphone")
@@ -96,6 +127,13 @@ def main(argv: list[str] | None = None) -> int:
     args, passthrough = parser.parse_known_args(argv)
     if passthrough and (args.command != "chat" or args.toggle):
         parser.error(f"unrecognized arguments: {' '.join(passthrough)}")
+    if args.command == "chat":
+        if args.harness is not None and (args.toggle or args.hook):
+            chat.error("--toggle acts on the running voice chat, whatever its agent; drop the agent flag")
+        if args.harness == "":
+            chat.error("--harness needs the agent's program name, such as --harness a1")
+        if "--" in passthrough:
+            passthrough.remove("--")  # voice's own end of options; what follows reaches the agent as typed
     if args.command == "listen":
         background = args.toggle or args.until_stopped is not None
         if background and args.no_copy:
@@ -159,10 +197,11 @@ def main(argv: list[str] | None = None) -> int:
             if args.toggle:
                 return cmd.toggle_running()
             try:
-                code = cmd.run(passthrough, force=args.force, silence=args.silence or cmd.SILENCE)
+                code = cmd.run(passthrough, force=args.force, silence=args.silence or cmd.SILENCE,
+                               name=args.harness or "claude")
             except SystemExit as exc:  # a closed window or a kill, after the session's cleanup
                 code = exc.code if isinstance(exc.code, int) else 1
-            cmd.leave(code)
+            return cmd.leave(code)
         if args.command == "shrink":
             from voice import shrink as cmd
 

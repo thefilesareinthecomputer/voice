@@ -47,9 +47,38 @@ uv tool install --editable --constraints requirements.txt .
 - An entry in `CHANGELOG.md` under Unreleased.
 - The README updated wherever behavior changes.
 
+## Branches and releases
+
+Work happens on `develop`, and pull requests from other branches target `develop`.
+Dependabot opens version updates against `develop` too.
+Its security updates still open against `main`. After merging one, merge `main` into `develop`.
+
+`main` holds releases only. GitHub enforces this for everyone, admins included:
+
+- `main` changes only through a pull request.
+- The `test` and `audit` CI checks must pass first.
+- `main` can't be force-pushed or deleted. Neither can `develop`.
+
+To release version `X.Y.Z`:
+
+1. On `develop`, set `version = "X.Y.Z"` in `pyproject.toml` and run `uv lock`.
+2. In `CHANGELOG.md`, rename `[Unreleased]` to `[X.Y.Z] - YYYY-MM-DD`, and add an empty `[Unreleased]` above it.
+3. Commit as `Release vX.Y.Z`, push `develop`, and open a pull request from `develop` to `main` with the same title.
+4. Once CI passes, the maintainer merges it with a merge commit.
+5. Tag the merge commit on `main` and push the tag:
+
+```bash
+git fetch origin
+git tag -a vX.Y.Z -m "voice vX.Y.Z" origin/main
+git push origin vX.Y.Z
+```
+
+Versions follow [Semantic Versioning](https://semver.org/).
+
 ## Design rules
 
 - One process per call: a command loads its model, does one job and releases it before it exits. A model stays resident only in a mode the user turned on and can turn off: the background speaker (`voice speak --warm` and `--release`) and the `voice chat` loop.
 - Check memory pressure before every model load, and never load a real model in a test.
 - No network at run time. Only `voice setup` downloads, and every other command loads models from the local cache.
 - No model weights, audio or other large files in the repository.
+- The `voice chat` loop is the same for every agent. What differs per agent, such as how it is started and how its hooks report, lives in `src/voice/harness.py`. A custom agent speaks `docs/harness-contract.md` and needs no code here.

@@ -9,4 +9,4 @@ If present, `tasks/todo.md` (where things stand) and `tasks/plan.md` (the active
 - Run the tests with `uv run python -m unittest discover -s tests` and lint with `uv run ruff check`.
 - Whether the `voice` command on PATH runs this clone's code depends on how it was installed. Check before giving update or restart steps, and never run `./install.sh` in a development clone. "Running your changes" in `CONTRIBUTING.md` has the check and the steps for a development clone, and "Updating" in `README.md` has them for an ordinary install.
 - Keep every change backward compatible. Before adding a mechanism, check that it neither duplicates nor contradicts one already there, for example the start-sound handling and the noise floor in `listen.record`.
-- Work on `develop`; `main` only fast-forwards from it.
+- Work on `develop`. `main` is protected on GitHub: it changes only through a pull request from `develop` that passes CI and that the user merges. Never commit or push to `main` directly. "Releases" in `CONTRIBUTING.md` has the steps.

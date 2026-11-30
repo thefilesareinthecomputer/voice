@@ -1,10 +1,10 @@
-"""`voice chat`: a hands-free conversation with Claude Code in this terminal.
+"""`voice chat`: a hands-free conversation with Claude Code or another agent in this terminal.
 
-`voice chat` runs `claude` inside a pseudo-terminal it owns and passes the keyboard and
-screen through untouched. When a reply ends, its closing summary line is spoken; once
-playback ends the microphone opens, a pause ends your turn, and the text is typed into
-Claude's prompt and submitted. Owning the terminal is what lets it type there without
-an Accessibility or Automation grant.
+`voice chat` runs `claude` (or another harness from `voice.harness`, such as `codex`) inside
+a pseudo-terminal it owns and passes the keyboard and screen through untouched. When a
+reply ends, its closing summary line is spoken; once playback ends the microphone opens, a
+pause ends your turn, and the text is typed into the agent's prompt and submitted. Owning
+the terminal is what lets it type there without an Accessibility or Automation grant.
 
     Control+Q         turn the loop off, or on again (it starts on)
     any other key     stop the speech or the listening in progress; the key goes to Claude
@@ -14,7 +14,8 @@ an Accessibility or Automation grant.
 Claude Code learns about the loop through `--settings` on this one session, which adds hooks
 that report each prompt and reply over a private socket. While the loop is on, the prompt
 hook adds a note to each message asking for the summary line; while it is off, the hook adds
-nothing and Claude Code behaves as it always does. Nothing in ~/.claude changes.
+nothing and Claude Code behaves as it always does. Nothing in ~/.claude changes. Other
+harnesses report the same events in their own way (`voice.harness`).
 
 Parakeet stays loaded while the loop is on and is released when it is off. Speech goes
 through the resident speaker, started for the session if it was not running.
@@ -30,7 +31,6 @@ import pty
 import queue
 import re
 import select
-import shlex
 import shutil
 import signal
 import socket
@@ -46,7 +46,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, NoReturn
 
-from voice import listen, models, serve, speak, state
+from voice import harness, listen, models, serve, speak, state
 
 LOG = state.STATE / "chat.log"
 SILENCE = 3.0          # seconds of quiet that end your turn, unless --silence says otherwise
@@ -74,7 +74,7 @@ REPORTS = re.compile(rb"\x1b\[[IO]"                       # focus in, out
                      rb"|\x1b[P_][^\x1b]*\x1b\\")         # version (DCS); graphics (APC)
 OFF_PHRASES = {"voice chat off", "stop listening"}
 DIALOG_NOTICES = {"permission_prompt", "elicitation_dialog"}  # notifications that mean a dialog is open
-DIALOG_TOOLS = ("AskUserQuestion", "ExitPlanMode")             # tools that open one
+DIALOG_TOOLS = harness.DIALOG_TOOLS                            # tools that open one
 SOUNDS = {"on": "/System/Library/Sounds/Glass.aiff", "off": "/System/Library/Sounds/Bottle.aiff"}
 SOUND_SECONDS = 1.7    # the on sound lasts 1.65 s; afplay itself stays up about a second longer
 
@@ -277,7 +277,7 @@ class Session:
         self.fx.keep(text)
         if self.busy:
             self.held = text if self.held is None else f"{self.held} {text}"
-            self.fx.notify("voice chat: message held", "Claude is working. Your message is saved and "
+            self.fx.notify("voice chat: message held", "The agent is working. Your message is saved and "
                            "will be sent when this turn ends.")
         else:
             self.sent = text
@@ -565,7 +565,7 @@ class Terminal:
             self.pid = 0
 
 
-# The hook side: Claude Code runs `voice chat --hook` for each event, and it forwards the
+# The hook side: Claude Code, Codex or Copilot runs `voice chat --hook` for each event, and it forwards the
 # event to the session over a socket whose path the session put in the environment.
 
 def event_socket_path() -> Path:
@@ -578,9 +578,13 @@ def unsent_path() -> Path:
 
 
 def event(payload: Any) -> tuple | None:
-    """The session event for a hook payload, or None for one the loop ignores."""
+    """The session event for a payload, or None for one the loop ignores. A payload is either a
+    contract event (docs/harness-contract.md) or a hook payload in Claude Code's format, which
+    Claude Code, Codex and Copilot all send through `voice chat --hook`."""
     if not isinstance(payload, dict):
         return None
+    if "event" in payload:
+        return contract_event(payload)
     name = payload.get("hook_event_name")
     if name == "Toggle":  # from `voice chat --toggle`, not from Claude Code
         return ("toggle",)
@@ -596,22 +600,43 @@ def event(payload: Any) -> tuple | None:
     if name == "Stop":
         return ("reply", text)
     if name == "Notification":
-        return ("notice", " ".join(CONTROL.sub(" ", text).split())[:MAX_SPOKEN],
-                payload.get("notification_type") in DIALOG_NOTICES)
+        return ("notice", notice_text(text), payload.get("notification_type") in DIALOG_NOTICES)
     return None
+
+
+def contract_event(payload: dict) -> tuple | None:
+    """The session event for a contract payload: {"event": ..., "text": ...}."""
+    kind, text = payload.get("event"), payload.get("text")
+    text = text if isinstance(text, str) else ""
+    if kind == "prompt":
+        return ("prompt", text)
+    if kind == "reply":
+        return ("reply", text)
+    if kind == "dialog":
+        return ("dialog",)
+    if kind == "notice":
+        return ("notice", notice_text(text), payload.get("dialog") is True)
+    return None
+
+
+def notice_text(text: str) -> str:
+    return " ".join(CONTROL.sub(" ", text).split())[:MAX_SPOKEN]
 
 
 def hook() -> int:
     """`voice chat --hook`: forward one hook payload to the session. For a prompt, the session
-    answers whether the loop is on, and while it is, the voice note goes to Claude Code with the
-    message. Never blocks or fails Claude Code."""
+    answers whether the loop is on, and while it is, the voice note goes to the harness with the
+    message. Never blocks or fails the harness."""
     with contextlib.suppress(Exception):
         path = Path(os.environ.get("VOICE_CHAT_SOCKET", ""))
         if path.parent != state.STATE or not path.name.startswith("chat-"):
             return 0  # only a session's own socket, in the private state folder
+        name = os.environ.get("VOICE_CHAT_HARNESS", harness.DEFAULT)
         payload = json.loads(sys.stdin.read(serve.MAX_REQUEST))
         if not isinstance(payload, dict):
             return 0
+        if name == "copilot" and payload.get("hook_event_name") == "Stop":
+            payload["last_assistant_message"] = harness.transcript_reply(payload.get("transcript_path"))
         keep = ("hook_event_name", "last_assistant_message", "message", "prompt", "tool_name", "notification_type")
         message = json.dumps({k: payload[k] for k in keep if k in payload}).encode() + b"\n"
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
@@ -619,8 +644,7 @@ def hook() -> int:
             sock.connect(str(path))
             sock.sendall(message)
             if payload.get("hook_event_name") == "UserPromptSubmit" and serve.read_line(sock) == b"on":
-                note = {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": INSTRUCTION}}
-                print(json.dumps(note))
+                print(json.dumps(harness.prompt_note(name, INSTRUCTION)))
     return 0
 
 
@@ -724,7 +748,8 @@ def leave(code: int) -> NoReturn:
 
 class EventServer:
     """Accepts hook connections on a thread and posts each event. A prompt is answered with
-    whether the loop is on, from `loop_on`."""
+    whether the loop is on, from `loop_on`: a line "on" or "off" for a hook payload, and a JSON
+    line that also carries the instruction for a contract payload."""
 
     def __init__(self, path: Path, post: Callable[[tuple], None],
                  loop_on: Callable[[], bool] = lambda: False) -> None:
@@ -751,11 +776,12 @@ class EventServer:
             with conn:
                 conn.settimeout(2)
                 with contextlib.suppress(OSError, ValueError):
-                    found = event(json.loads(serve.read_line(conn)))
+                    payload = json.loads(serve.read_line(conn))
+                    found = event(payload)
                     if found is not None:
                         post(found)
                     if found is not None and found[0] == "prompt":
-                        conn.sendall(b"on\n" if self.loop_on() else b"off\n")
+                        conn.sendall(prompt_answer(self.loop_on(), "event" in payload))
 
     def close(self) -> None:
         self.sock.close()
@@ -763,25 +789,25 @@ class EventServer:
             self.path.unlink()
 
 
+def prompt_answer(on: bool, contract: bool) -> bytes:
+    """The session's answer to a prompt: whether the loop is on, and for a contract payload the
+    instruction to add to the prompt while it is."""
+    if not contract:
+        return b"on\n" if on else b"off\n"
+    return json.dumps({"on": True, "instruction": INSTRUCTION} if on else {"on": False}).encode() + b"\n"
+
+
 def listen_for_events(path: Path, post: Callable[[tuple], None],
                       loop_on: Callable[[], bool] = lambda: False) -> EventServer:
     return EventServer(path, post, loop_on)
-
-
-def settings() -> dict:
-    """The hooks this session adds to Claude Code through --settings."""
-    command = " ".join(shlex.quote(part) for part in [sys.executable, "-I", "-m", "voice.cli", "chat", "--hook"])
-    entry = [{"hooks": [{"type": "command", "command": command, "timeout": 5}]}]
-    question = [{"matcher": "|".join(DIALOG_TOOLS), **entry[0]}]  # dialogs the typed text must not land in
-    return {"hooks": {"UserPromptSubmit": entry, "Stop": entry, "Notification": entry, "PreToolUse": question}}
 
 
 ENDING_SIGNALS = (signal.SIGHUP, signal.SIGTERM)
 
 
 def ended(signum: int, _frame: Any) -> None:
-    """A closed terminal window or a kill: leave through the cleanup in `run`, which ends Claude
-    Code, removes the session's socket and releases the speaker this session started."""
+    """A closed terminal window or a kill: leave through the cleanup in `run`, which ends the
+    harness, removes the session's socket and releases the speaker this session started."""
     raise SystemExit(128 + signum)
 
 
@@ -796,13 +822,15 @@ def check_parent(parent: int) -> None:
         raise SystemExit(128 + signal.SIGHUP)
 
 
-def run(claude_args: list[str], force: bool = False, silence: float = SILENCE) -> int:
+def run(args: list[str], force: bool = False, silence: float = SILENCE, name: str = harness.DEFAULT) -> int:
+    """Run the harness `name` with the spoken loop; `args` go to the harness unchanged."""
+    chosen = harness.find(name)
     if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        print("voice chat: run it in a terminal; it shares the terminal with Claude Code", file=sys.stderr)
+        print(f"voice chat: run it in a terminal; it shares the terminal with {chosen.title}", file=sys.stderr)
         return 2
-    claude = shutil.which("claude")
-    if claude is None:
-        print("voice chat: claude is not on PATH; install Claude Code first", file=sys.stderr)
+    program = shutil.which(chosen.program)
+    if program is None:
+        print(f"voice chat: {chosen.program} is not on PATH; install {chosen.title} first", file=sys.stderr)
         return 2
     models.check_pressure(force)
     models.require(models.stt_model())
@@ -817,8 +845,8 @@ def run(claude_args: list[str], force: bool = False, silence: float = SILENCE) -
             os.write(wake_w, b"e")
 
     path = event_socket_path()
-    env = dict(os.environ, VOICE_CHAT_SOCKET=str(path))
-    argv = [claude, "--settings", json.dumps(settings()), *claude_args]
+    env = dict(os.environ, VOICE_CHAT_SOCKET=str(path), VOICE_CHAT_HARNESS=chosen.name)
+    argv = harness.argv(chosen, program, args)
     stdin, stdout = sys.stdin.fileno(), sys.stdout.fileno()
     saved = termios.tcgetattr(stdin)
     resized = threading.Event()
@@ -837,7 +865,7 @@ def run(claude_args: list[str], force: bool = False, silence: float = SILENCE) -
     fx = Devices(post, force, silence)
     fx.own = path
     server: EventServer | None = None
-    # Fork before any thread starts. Claude Code runs the hooks only once a prompt arrives,
+    # Fork before any thread starts. The agent reports events only once a prompt arrives,
     # well after the event server below is listening.
     terminal = Terminal(argv, env)
     fx.terminal = terminal

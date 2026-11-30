@@ -4,8 +4,7 @@ on:
   push:
     branches: [main]  # other branches run through their pull request, so each job runs once
     paths-ignore: [README.md, CHANGELOG.md]
-  pull_request:
-    paths-ignore: [README.md, CHANGELOG.md]
+  pull_request:  # every pull request: main requires these checks, so a skipped run would block the merge
   workflow_dispatch:
   schedule:
     # Weekly, Monday 13:00 UTC: catches newly published CVEs in the locked dependencies.

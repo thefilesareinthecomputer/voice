@@ -2,10 +2,15 @@
 
 All notable changes to this project are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## [Unreleased]
+
+## [0.2.0] - 2026-11-30
 
 ### Added
 
+- `voice chat` works with other agents: `--codex`, `--copilot` and `--pi` pick Codex, GitHub Copilot CLI or Pi, and `--claude` names the default. Options `voice` does not know go to the agent unchanged, so `voice chat --codex resume --last` and `voice chat --copilot --continue` pick a conversation back up. `voice chat --harness PROGRAM` runs any other agent that reports to the session through the socket contract in `docs/harness-contract.md`. Plain `voice chat` still runs Claude Code exactly as before.
+- `voice --version` prints the installed version.
+- In `voice chat`, `--` ends voice's own options, so `voice chat -- --force` sends `--force` to the agent. A shortened option such as `--sil` is no longer guessed to mean `--silence`; it goes to the agent as typed. `--toggle` with an agent flag, and an empty `--harness`, are now usage errors instead of being ignored.
 - `install.sh` installs `voice` pinned to the tested versions and runs the setup, so installing is clone, `cd` and `./install.sh`. Run it again after `git pull` to update.
 - `voice setup` walks a new user through the rest in a terminal: it plays a sentence, listens to one, checks for Claude Code, and shows the keyboard shortcuts with an offer to open the Shortcuts app.
 - `voice chat` runs Claude Code in the terminal with a hands-free spoken loop, and it is the one way to use `voice` with Claude Code: the earlier `/voice` hook and command for ordinary sessions are gone. Claude speaks a short summary of each reply, the microphone opens once playback ends, and a pause of three seconds, or whatever `--silence` sets, submits what you said. Any key takes over from the loop, and Control+Q turns it off and on. `voice chat --toggle` does the same from a global keyboard shortcut. It needs no change to `~/.claude`. Claude is asked for the spoken summary only while the loop is on; with the loop off, Claude Code works as it always does.
@@ -63,7 +68,7 @@ All notable changes to this project are listed here. The format follows [Keep a 
 - The spaCy model's download URL includes its hash, and the README installs from the lock.
 - A voice plays from the loaded model's own `voices` folder, and only a voice `voice voices` lists; before, mlx-audio looked the name up in its own default repo, so most voices failed offline.
 
-## 0.1.0 - 2026-11-06
+## [0.1.0] - 2026-11-06
 
 ### Added
 
@@ -72,3 +77,7 @@ All notable changes to this project are listed here. The format follows [Keep a 
 - `voice listen` records until a pause, transcribes with Parakeet TDT 0.6B v2, prints the text and copies it to the clipboard. The model loads while you speak.
 - `voice setup` downloads the default models once; every other command runs offline.
 - Each command loads one model in its own process and releases it before exiting, and refuses to load under critical memory pressure unless `--force` is given.
+
+[Unreleased]: https://github.com/thefilesareinthecomputer/voice/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/thefilesareinthecomputer/voice/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/thefilesareinthecomputer/voice/releases/tag/v0.1.0

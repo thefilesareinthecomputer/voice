@@ -1,11 +1,15 @@
 version: 2
+# Version updates go to develop; main changes only through a release pull request from develop.
+# Security updates still open against main, the default branch, and pass the same CI there.
 updates:
   - package-ecosystem: uv
     directory: /
+    target-branch: develop
     schedule:
       interval: weekly
   - package-ecosystem: github-actions
     directory: /
+    target-branch: develop
     schedule:
       interval: weekly
     groups:

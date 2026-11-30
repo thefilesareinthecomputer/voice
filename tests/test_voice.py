@@ -1060,11 +1060,11 @@ class TestCli(unittest.TestCase):
     def test_chat_passes_options_it_does_not_know_to_claude_and_no_other_command_does(self) -> None:
         with mock.patch("voice.chat.run", return_value=0) as run, mock.patch("voice.chat.leave") as leave:
             cli.main(["chat", "--model", "haiku", "--force"])
-        run.assert_called_once_with(["--model", "haiku"], force=True, silence=3.0)
+        run.assert_called_once_with(["--model", "haiku"], force=True, silence=3.0, name="claude")
         leave.assert_called_once_with(0)
         with mock.patch("voice.chat.run", return_value=0) as run, mock.patch("voice.chat.leave"):
             cli.main(["chat", "--silence", "5", "--continue"])
-        run.assert_called_once_with(["--continue"], force=False, silence=5.0)
+        run.assert_called_once_with(["--continue"], force=False, silence=5.0, name="claude")
         # A closed window or a kill: the session has cleaned up, and the process still ends at once
         with mock.patch("voice.chat.run", side_effect=SystemExit(129)), mock.patch("voice.chat.leave") as leave:
             cli.main(["chat"])
@@ -1076,6 +1076,40 @@ class TestCli(unittest.TestCase):
             cli.main(["chat", "--toggle", "--model", "haiku"])
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             cli.main(["voices", "--model", "haiku"])
+
+    def test_chat_picks_the_agent_and_passes_its_resume_options_through(self) -> None:
+        cases = (
+            (["chat", "--claude", "--continue"], ["--continue"], "claude"),
+            (["chat", "--codex", "resume", "--last"], ["resume", "--last"], "codex"),
+            (["chat", "--codex", "-c", "model=o3"], ["-c", "model=o3"], "codex"),
+            (["chat", "--copilot", "--resume=abc"], ["--resume=abc"], "copilot"),
+            (["chat", "--pi", "-c"], ["-c"], "pi"),
+            (["chat", "--harness", "a1", "--resume"], ["--resume"], "a1"),
+            # -- ends voice's options, so the agent gets one voice also has
+            (["chat", "--codex", "--", "--force", "x"], ["--force", "x"], "codex"),
+            (["chat", "--", "--", "-x"], ["--", "-x"], "claude"),
+            # a shortened option is never guessed to be voice's own: it goes to the agent
+            (["chat", "--sil", "2"], ["--sil", "2"], "claude"),
+        )
+        for argv, passed, name in cases:
+            with self.subTest(argv=argv), mock.patch("voice.chat.run", return_value=0) as run, \
+                    mock.patch("voice.chat.leave"):
+                cli.main(argv)
+            run.assert_called_once_with(passed, force=False, silence=3.0, name=name)
+        for argv in (["chat", "--codex", "--pi"], ["chat", "--toggle", "--codex"], ["chat", "--harness="]):
+            with self.subTest(argv=argv), contextlib.redirect_stderr(io.StringIO()) as err, \
+                    self.assertRaises(SystemExit) as raised, mock.patch("voice.chat.run") as run:
+                cli.main(argv)
+            self.assertEqual(raised.exception.code, 2)
+            self.assertIn("voice chat: error:", err.getvalue())
+            run.assert_not_called()
+
+    def test_version_names_the_program(self) -> None:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as raised:
+            cli.main(["--version"])
+        self.assertEqual(raised.exception.code, 0)
+        self.assertTrue(out.getvalue().startswith("voice "))
 
     def test_warm_and_release_take_no_text_and_need_no_stdin(self) -> None:
         with mock.patch("voice.speak.run", return_value=0) as run, mock.patch("sys.stdin", io.StringIO("")):
