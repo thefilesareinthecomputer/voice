@@ -1,7 +1,7 @@
 <h1 align="center">voice</h1>
 
 <p align="center">
-  Talk with Claude Code, dictate into any app, and have text read aloud. The speech models are fully local.
+  Voice chat with Claude Code, Codex, Copilot CLI or Pi, dictate into any app, and have text read aloud. All speech processing runs offline on your Mac.
 </p>
 
 <p align="center">
@@ -23,11 +23,11 @@
 
 `voice` is a small command-line tool for Apple Silicon Macs. It does three things:
 
-- `voice chat` lets you talk with Claude Code hands-free. You speak, and Claude answers out loud. It also works with Codex, GitHub Copilot CLI and Pi.
+- `voice chat` is voice chat with your coding agent: Claude Code, Codex, GitHub Copilot CLI or Pi. You speak, and the agent answers out loud.
 - `voice listen` turns your speech into text, from a keyboard shortcut in any app.
 - `voice speak` reads text aloud.
 
-It runs open models through [mlx-audio](https://github.com/Blaizzy/mlx-audio) on your Mac. No audio or text goes to a server, and after setup it works offline.
+All speech processing is offline. Speech-to-text and text-to-speech run as open models through [mlx-audio](https://github.com/Blaizzy/mlx-audio) on your Mac. Your audio never leaves the machine, and after `voice setup` downloads the models, `voice` makes no network requests. In voice chat, only the text of your message reaches the agent, which sends it wherever it normally does.
 
 It doesn't need expensive hardware. It runs fast on an M1 MacBook Air with 16 GB of memory, the machine it was built and tested on.
 
@@ -78,12 +78,12 @@ In any project folder, run:
 voice chat
 ```
 
-Talk after the tick. Pause for three seconds when you're done. Claude does the work, reads you a short summary, and then listens again.
+Talk after the tick. Pause for three seconds when you're done. The agent does the work, reads you a short summary, and then listens again.
 
 - **Continue a conversation.** `voice chat --continue` reopens the last conversation in this folder. To move a Claude Code session you have open into voice, quit it, then run this.
-- **Type any time.** Any key stops the speech or the listening, and goes to Claude as usual. The mouse doesn't stop anything.
+- **Type any time.** Any key stops the speech or the listening, and goes to the agent as usual. The mouse doesn't stop anything.
 - **Control+Q.** If it's talking or listening, Control+Q turns it off. If it's quiet, Control+Q makes it listen.
-- **It turns itself off** after 30 seconds with no words while Claude isn't working, or when you say "voice chat off". If Claude starts work on its own, for example when a background agent finishes, it reads you that summary too and then listens again.
+- **It turns itself off** after 30 seconds with no words while the agent isn't working, or when you say "voice chat off". If the agent starts work on its own, for example when a background task finishes, it reads you that summary too and then listens again.
 - **Sounds.** A tick means it's listening. A pop means your words are on their way.
 - **Use other apps.** The terminal can sit in the background. To approve a permission request, switch back to it.
 - **One at a time.** Starting a second voice chat turns the first one's loop off. It also ends any earlier voice chat whose terminal window is gone.
