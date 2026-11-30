@@ -50,9 +50,27 @@ uv tool install --editable --constraints requirements.txt .
 ## Branches and releases
 
 Work happens on `develop`, and pull requests from other branches target `develop`.
-Dependabot opens version updates against `develop` too.
-Its security updates still open against `main`. After merging one, merge `main` into `develop`
-(`git merge --ff-only origin/main` when `develop` has no new commits, `git merge origin/main` when it has).
+
+Dependabot updates are tested and staged on `develop`:
+
+- Version updates open against `develop`, and each goes in once its CI passes.
+- Merged updates ride up to `main` with the next release.
+  Only tested ones go: an update that isn't tested yet waits for a later release.
+- A blocking update goes first, without waiting for other work.
+  That means a security fix, or a fix for broken CI or a broken build.
+  Merge it on `develop` and open a release pull request right away.
+- Dependabot opens security updates against `main`. After merging one, bring `main` into `develop`:
+  `git merge --ff-only origin/main` when `develop` has no new commits, `git merge origin/main` when it has.
+- With updates waiting on `develop`, release at least once a month.
+  Give each update that ships a line in that release's CHANGELOG section.
+
+"Tested" means the code that uses the dependency ran:
+
+- For GitHub Actions and the build tools (`setup-uv`, `uv_build`, `ruff`), passing CI is the test.
+- The tests fake the speech models, the microphone and the speaker. So for
+  `mlx`, `mlx-audio`, `misaki`, `sounddevice`, spaCy and their pinned support libraries,
+  passing CI is not enough. Before the release, run `voice speak`, `voice listen` and
+  `voice chat` for real, and say so in the release pull request.
 
 `main` holds releases only. GitHub enforces this for everyone, admins included:
 
