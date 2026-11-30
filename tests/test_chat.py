@@ -12,12 +12,13 @@ import socket
 import sys
 import threading
 import time
+from pathlib import Path
 from unittest import mock
 
 import numpy as np
 
 from support import TempState
-from voice import chat, listen
+from voice import chat, harness, listen
 
 
 class FakeEffects:
@@ -396,7 +397,7 @@ class TestSummary(TempState):
 
 class TestHookRelay(TempState):
     def test_settings_add_hooks_that_run_this_python_in_isolated_mode(self) -> None:
-        settings = chat.settings()
+        settings = harness.claude_settings()
         self.assertEqual(sorted(settings["hooks"]), ["Notification", "PreToolUse", "Stop", "UserPromptSubmit"])
         self.assertEqual(settings["hooks"]["PreToolUse"][0]["matcher"], "AskUserQuestion|ExitPlanMode")
         command = settings["hooks"]["Stop"][0]["hooks"][0]["command"]
@@ -460,6 +461,107 @@ class TestHookRelay(TempState):
         self.assertEqual(chat.event({"hook_event_name": "Toggle"}), ("toggle",))
         self.assertIsNone(chat.event({"hook_event_name": "Other"}))
         self.assertIsNone(chat.event([]))
+
+    def test_events_in_the_harness_contract(self) -> None:
+        self.assertEqual(chat.event({"event": "prompt", "text": "hi"}), ("prompt", "hi"))
+        self.assertEqual(chat.event({"event": "prompt"}), ("prompt", ""))
+        self.assertEqual(chat.event({"event": "reply", "text": "<speak>Done.</speak>"}),
+                         ("reply", "<speak>Done.</speak>"))
+        self.assertEqual(chat.event({"event": "reply", "text": 3}), ("reply", ""))
+        self.assertEqual(chat.event({"event": "dialog"}), ("dialog",))
+        self.assertEqual(chat.event({"event": "notice", "text": "a\nb", "dialog": True}), ("notice", "a b", True))
+        self.assertEqual(chat.event({"event": "notice", "text": "x", "dialog": "yes"}), ("notice", "x", False))
+        self.assertIsNone(chat.event({"event": "toggle"}))  # the contract cannot reach the internal events
+        self.assertIsNone(chat.event({"event": "other"}))
+
+    def contract_answer(self, loop_on: bool) -> dict:
+        path = chat.event_socket_path()
+        received: list[tuple] = []
+        server = chat.listen_for_events(path, received.append, lambda: loop_on)
+        self.addCleanup(server.close)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(5)
+            sock.connect(str(path))
+            sock.sendall(b'{"event": "prompt", "text": "hello"}\n')
+            answer = json.loads(chat.serve.read_line(sock))
+        self.assertEqual(received, [("prompt", "hello")])
+        return answer
+
+    def test_a_contract_prompt_is_answered_with_the_instruction_while_the_loop_is_on(self) -> None:
+        self.assertEqual(self.contract_answer(loop_on=True), {"on": True, "instruction": chat.INSTRUCTION})
+        self.assertEqual(self.contract_answer(loop_on=False), {"on": False})
+
+    def hook_output(self, name: str, payload: dict, loop_on: bool = True) -> tuple[str, list[tuple]]:
+        received: list[tuple] = []
+        path = chat.event_socket_path()
+        server = chat.listen_for_events(path, received.append, lambda: loop_on)
+        self.addCleanup(server.close)
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"VOICE_CHAT_SOCKET": str(path), "VOICE_CHAT_HARNESS": name}), \
+                mock.patch("sys.stdin", io.StringIO(json.dumps(payload))), mock.patch("sys.stdout", out):
+            self.assertEqual(chat.hook(), 0)
+        deadline = time.monotonic() + 5
+        while not received and time.monotonic() < deadline:
+            time.sleep(0.01)
+        return out.getvalue(), received
+
+    def test_codex_reads_the_note_in_the_claude_code_form(self) -> None:
+        out, _ = self.hook_output("codex", {"hook_event_name": "UserPromptSubmit", "prompt": "hi"})
+        self.assertEqual(json.loads(out)["hookSpecificOutput"]["additionalContext"], chat.INSTRUCTION)
+
+    def test_copilot_reads_the_note_in_its_own_form(self) -> None:
+        """Copilot ignores hookSpecificOutput, and reads additionalContext at the top level."""
+        out, _ = self.hook_output("copilot", {"hook_event_name": "UserPromptSubmit", "prompt": "hi"})
+        self.assertEqual(json.loads(out), {"additionalContext": chat.INSTRUCTION})
+        self.assertEqual(self.hook_output("copilot", {"hook_event_name": "UserPromptSubmit"}, False)[0], "")
+
+    def test_copilot_reply_comes_from_its_transcript(self) -> None:
+        """Copilot's Stop payload names the transcript instead of carrying the reply."""
+        transcript = self.state.parent / "session" / "events.jsonl"
+        transcript.parent.mkdir(parents=True)
+        lines = [{"type": "user.message", "data": {"content": "hi"}},
+                 {"type": "assistant.message", "data": {"content": "<speak>First.</speak>"}},
+                 {"type": "assistant.message", "data": {"content": "<speak>Last.</speak>"}},
+                 {"type": "assistant.message", "data": {"content": "", "toolRequests": []}},
+                 {"type": "assistant.turn_end", "data": {}}]
+        transcript.write_text("\n".join(json.dumps(line) for line in lines) + "\nnot json\n")
+        _, received = self.hook_output("copilot", {"hook_event_name": "Stop", "transcript_path": str(transcript)})
+        self.assertEqual(received, [("reply", "<speak>Last.</speak>")])
+
+    def test_copilot_reply_written_after_the_hook_starts_is_still_found(self) -> None:
+        """Copilot runs the Stop hook before it writes the reply, and the last turn's reply must
+        never be spoken in its place."""
+        transcript = self.state.parent / "session" / "events.jsonl"
+        transcript.parent.mkdir(parents=True)
+        earlier = [{"type": "user.message", "data": {"content": "first"}},
+                   {"type": "assistant.message", "data": {"content": "<speak>Old.</speak>"}},
+                   {"type": "user.message", "data": {"content": "second"}}]
+        transcript.write_text("".join(json.dumps(line) + "\n" for line in earlier))
+        self.assertEqual(harness.transcript_reply(str(transcript), wait=0.1), "")
+
+        def write_reply() -> None:
+            time.sleep(0.2)
+            with transcript.open("a") as out:
+                out.write(json.dumps({"type": "assistant.message", "data": {"content": "<speak>New.</speak>"}}) + "\n")
+        writer = threading.Thread(target=write_reply)
+        writer.start()
+        self.addCleanup(writer.join)
+        self.assertEqual(harness.transcript_reply(str(transcript), wait=3), "<speak>New.</speak>")
+
+    def test_a_pipe_named_like_a_transcript_never_holds_the_hook(self) -> None:
+        fifo = self.state.parent / "pipe" / "events.jsonl"
+        fifo.parent.mkdir()
+        os.mkfifo(fifo)
+        started = time.monotonic()
+        self.assertEqual(harness.transcript_reply(str(fifo), wait=0.2), "")
+        self.assertLess(time.monotonic() - started, 2)
+
+    def test_a_transcript_that_is_not_copilots_gives_no_reply(self) -> None:
+        other = self.state.parent / "notes.txt"
+        other.write_text(json.dumps({"type": "assistant.message", "data": {"content": "secret"}}))
+        for path in (str(other), None, 3, str(self.state.parent / "missing" / "events.jsonl")):
+            with self.subTest(path=path):
+                self.assertEqual(harness.transcript_reply(path), "")
 
     def test_toggle_reaches_the_newest_running_session(self) -> None:
         old: list[tuple] = []
@@ -620,6 +722,74 @@ class TestDevices(TempState):
             self.assertTrue(done.wait(5))
         self.assertEqual(recorded, [0.004])
         self.assertEqual(posted, [("heard", 1, "quiet words")])
+
+
+class TestHarness(TempState):
+    """How each agent is started so that it reports to the loop. The user's options always
+    follow unchanged, so each agent's own resume options work."""
+
+    def test_claude_gets_its_hooks_through_settings(self) -> None:
+        argv = harness.argv(harness.find("claude"), "/bin/claude", ["--continue"])
+        self.assertEqual(argv[:2], ["/bin/claude", "--settings"])
+        self.assertEqual(json.loads(argv[2]), harness.claude_settings())
+        self.assertEqual(argv[3:], ["--continue"])
+
+    def test_codex_gets_the_same_hook_through_config_options(self) -> None:
+        import tomllib
+
+        argv = harness.argv(harness.find("codex"), "/bin/codex", ["resume", "--last"])
+        self.assertEqual(argv[0], "/bin/codex")
+        self.assertEqual(argv[-2:], ["resume", "--last"])
+        options = argv[1:-2]
+        self.assertEqual(options[::2], ["-c", "-c"])
+        for value in options[1::2]:
+            hooks = tomllib.loads(value)["hooks"]
+            (event, groups), = hooks.items()
+            self.assertIn(event, ("UserPromptSubmit", "Stop"))
+            command = groups[0]["hooks"][0]["command"]
+            self.assertEqual(shlex.split(command), [sys.executable, "-I", "-m", "voice.cli", "chat", "--hook"])
+
+    def test_codex_options_survive_any_interpreter_path(self) -> None:
+        """TOML has no surrogate pairs, so a character outside the basic plane stays as it is."""
+        import tomllib
+
+        for python in ("/opt/My Tools/it's \"py\"/python", "/Users/ä/😀/python"):
+            with self.subTest(python=python), mock.patch.object(sys, "executable", python):
+                value = harness.codex_options()[1]
+                command = tomllib.loads(value)["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"]
+                self.assertEqual(shlex.split(command)[0], python)
+
+    def test_copilot_gets_a_plugin_folder_of_hooks_in_the_state_folder(self) -> None:
+        argv = harness.argv(harness.find("copilot"), "/bin/copilot", ["--continue"])
+        self.assertEqual(argv[:2], ["/bin/copilot", "--plugin-dir"])
+        self.assertEqual(argv[3:], ["--continue"])
+        root = Path(argv[2])
+        self.assertEqual(root.parent, self.state)
+        hooks = json.loads((root / "hooks" / "hooks.json").read_text())["hooks"]
+        self.assertEqual(sorted(hooks), ["Stop", "UserPromptSubmit"])
+        self.assertEqual(hooks["Stop"][0]["hooks"][0]["command"], harness.hook_command())
+        self.assertEqual(json.loads((root / ".claude-plugin" / "plugin.json").read_text())["name"], "voice-chat")
+        self.assertEqual((root / "hooks").stat().st_mode & 0o777, 0o700)
+        harness.argv(harness.find("copilot"), "/bin/copilot", [])  # a second session rewrites it in place
+
+    def test_copilot_refuses_a_linked_plugin_folder(self) -> None:
+        elsewhere = self.state.parent / "elsewhere"
+        elsewhere.mkdir()
+        self.state.mkdir(mode=0o700)
+        (self.state / harness.COPILOT_PLUGIN).symlink_to(elsewhere)
+        with self.assertRaises(OSError):
+            harness.copilot_plugin()
+        self.assertEqual(list(elsewhere.iterdir()), [])
+
+    def test_pi_loads_the_extension_that_ships_beside_the_module(self) -> None:
+        argv = harness.argv(harness.find("pi"), "/bin/pi", ["-c"])
+        self.assertEqual(argv, ["/bin/pi", "-e", str(harness.PI_EXTENSION), "-c"])
+        self.assertTrue(harness.PI_EXTENSION.is_file())
+
+    def test_another_program_runs_as_it_is(self) -> None:
+        other = harness.find("a1")
+        self.assertEqual((other.program, other.title), ("a1", "a1"))
+        self.assertEqual(harness.argv(other, "/bin/a1", ["--resume"]), ["/bin/a1", "--resume"])
 
 
 class TestRun(TempState):
