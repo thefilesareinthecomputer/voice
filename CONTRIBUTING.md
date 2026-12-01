@@ -33,12 +33,13 @@ Don't run `./install.sh` in a development clone. It installs a copy over the edi
 
 ```bash
 git pull
-uv sync
 uv export --frozen --no-dev --no-emit-project --output-file requirements.txt
 uv tool install --editable --constraints requirements.txt .
 ```
 
-`uv sync` updates the clone's environment for the tests, and the last two commands update the installed command's package versions from `uv.lock`. They are safe to run when nothing changed. If the pull changed `REVISIONS` in `src/voice/models.py`, run `voice setup` to download the new models. Then restart `voice chat` and the speaker as above.
+Code changes reach `voice` without the last two commands. They pick up new package versions from `uv.lock` and the version `voice --version` prints. They are safe to run when nothing changed. `uv run` updates the clone's own environment for the tests by itself.
+
+If the pull changed `REVISIONS` in `src/voice/models.py`, run `voice setup` to download the new models. Then restart `voice chat` and the speaker as above.
 
 ## What every change needs
 
