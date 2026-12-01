@@ -50,9 +50,27 @@ uv tool install --editable --constraints requirements.txt .
 ## Branches and releases
 
 Work happens on `develop`, and pull requests from other branches target `develop`.
-Dependabot opens version updates against `develop` too.
-Its security updates still open against `main`. After merging one, merge `main` into `develop`
-(`git merge --ff-only origin/main` when `develop` has no new commits, `git merge origin/main` when it has).
+
+Dependabot updates are tested and staged on `develop`:
+
+- Version updates open against `develop`, and each goes in once its CI passes.
+- Merged updates ride up to `main` with the next release.
+  Only tested ones go: an update that isn't tested yet waits for a later release.
+- A blocking update goes first, without waiting for other work.
+  That means a security fix, or a fix for broken CI or a broken build.
+  Merge it on `develop` and open a release pull request right away.
+- Dependabot opens security updates against `main`. After merging one, bring `main` into `develop`:
+  `git merge --ff-only origin/main` when `develop` has no new commits, `git merge origin/main` when it has.
+- With updates waiting on `develop`, release at least once a month.
+  Give each update that ships a line in that release's CHANGELOG section.
+
+"Tested" means the code that uses the dependency ran:
+
+- For GitHub Actions and the build tools (`setup-uv`, `uv_build`, `ruff`), passing CI is the test.
+- The tests fake the speech models, the microphone and the speaker. So for
+  `mlx`, `mlx-audio`, `misaki`, `sounddevice`, spaCy and their pinned support libraries,
+  passing CI is not enough. Before the release, run `voice speak`, `voice listen` and
+  `voice chat` for real, and say so in the release pull request.
 
 `main` holds releases only. GitHub enforces this for everyone, admins included:
 
@@ -87,7 +105,7 @@ Versions follow [Semantic Versioning](https://semver.org/).
 ## Design rules
 
 - One process per call: a command loads its model, does one job and releases it before it exits. A model stays resident only in a mode the user turned on and can turn off: the background speaker (`voice speak --warm` and `--release`) and the `voice chat` loop.
-- Check memory pressure before every model load, and never load a real model in a test.
+- Check free memory before every model load with `models.check_pressure(force, repo)`, and never load a real model in a test. A test that fakes the pressure level fakes the free memory too (`VOICE_MEMORY_AVAILABLE_MB`, or `available_bytes` patched), so this Mac's real memory never decides it.
 - No network at run time. Only `voice setup` downloads, and every other command loads models from the local cache.
 - No model weights, audio or other large files in the repository.
 - The `voice chat` loop is the same for every agent. What differs per agent, such as how it is started and how its hooks report, lives in `src/voice/harness.py`. A custom agent speaks `docs/harness-contract.md` and needs no code here.

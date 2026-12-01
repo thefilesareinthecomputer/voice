@@ -36,7 +36,7 @@ NOISE_MARGIN = 3.0     # speech is at least this many times the room's noise flo
 NOISE_FRAMES = 5       # level readings needed before the noise floor counts
 CUE_SECONDS = 0.6      # the start sound lasts 0.56 s; afplay itself stays up about a second longer
 CHUNK_SECONDS = 60.0   # long recordings are transcribed in chunks of this length
-PRESSURE_WAIT = 60.0   # seconds a finished take waits for critical memory pressure to ease
+PRESSURE_WAIT = 60.0   # seconds a finished take waits for free memory to cover the model
 
 PIDFILE = state.STATE / "listen.pid"
 LOG = state.STATE / "listen.log"
@@ -290,6 +290,12 @@ def notify(title: str, message: str) -> None:
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def sentence(exc: Exception) -> str:
+    """An error message as a notification sentence: first letter raised, the rest untouched."""
+    text = str(exc)
+    return f"{text[:1].upper()}{text[1:]}."
+
+
 def words(text: str) -> str:
     """What a notification says about a transcript. macOS keeps notification text in its own
     database, so the transcript itself never goes into one."""
@@ -300,7 +306,7 @@ def words(text: str) -> str:
 def run(max_seconds: float = 60.0, silence: float = 1.5, clipboard: bool = True, force: bool = False) -> int:
     """Record until a pause, in the foreground. The model loads while the speaker talks,
     so the wait after the pause is only the transcription."""
-    models.check_pressure(force)  # the cheap refusal first, whether or not a model is installed
+    models.check_pressure(force, models.stt_model())  # the cheap refusal first, installed or not
     models.require(models.stt_model())  # before the recording, not after it
     with models.loading(models.load_stt, models.stt_model(), force) as pending:
         print("listening... (stops after a pause)", file=sys.stderr)
@@ -324,15 +330,15 @@ def toggle(max_seconds: float, clipboard: bool, force: bool, paste_too: bool = F
             os.kill(pid, signal.SIGUSR1)
         return 0
     try:
-        models.check_pressure(force)
+        models.check_pressure(force, models.stt_model())
         models.require(models.stt_model())
     except models.ModelMissing as exc:
         cue("error")
         notify("voice: not started", f"{exc}.")
         return 4
-    except models.MemoryPressure:
+    except models.MemoryPressure as exc:
         cue("error")
-        notify("voice: not started", "Memory pressure is critical. Close something, then press again.")
+        notify("voice: not started", sentence(exc))
         return 3
     lock = state.hold(PIDFILE)
     if lock is None:
@@ -381,10 +387,11 @@ def one_at_a_time() -> Iterator[None]:
 def transcribe_when_memory_allows(audio: np.ndarray, force: bool) -> str:
     """A finished take is worth keeping: under critical pressure it waits for the pressure to
     ease, up to PRESSURE_WAIT seconds, then loads anyway rather than discard the recording."""
-    if not force and models.pressure_level() >= models.PRESSURE_CRITICAL:
-        notify("voice: waiting for memory", "Memory pressure is critical; your recording is kept.")
+    repo = models.stt_model()
+    if not force and models.memory_short(repo):
+        notify("voice: waiting for memory", "Memory is too low to transcribe yet; your recording is kept.")
         deadline = time.monotonic() + PRESSURE_WAIT
-        while time.monotonic() < deadline and models.pressure_level() >= models.PRESSURE_CRITICAL:
+        while time.monotonic() < deadline and models.memory_short(repo):
             time.sleep(2)
     return transcribe(audio, force=True)
 

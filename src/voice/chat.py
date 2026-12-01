@@ -330,10 +330,10 @@ class Devices:
         if self.model is not None:
             return True
         try:
-            models.check_pressure(self.force)
-        except models.MemoryPressure:
+            models.check_pressure(self.force, models.stt_model())
+        except models.MemoryPressure as exc:
             listen.cue("error")
-            listen.notify("voice chat: off", "Memory pressure is critical. Close something, then press Control+Q.")
+            listen.notify("voice chat: off", f"{listen.sentence(exc)} Then press Control+Q.")
             return False
         os.environ.setdefault("HF_HUB_OFFLINE", "1")
         self.pool = ThreadPoolExecutor(max_workers=1)
@@ -832,7 +832,7 @@ def run(args: list[str], force: bool = False, silence: float = SILENCE, name: st
     if program is None:
         print(f"voice chat: {chosen.program} is not on PATH; install {chosen.title} first", file=sys.stderr)
         return 2
-    models.check_pressure(force)
+    models.check_pressure(force, models.stt_model())
     models.require(models.stt_model())
     models.require(models.tts_model())
 

@@ -196,7 +196,7 @@ def run(force: bool = False) -> int:
         print("voice serve: already running", file=sys.stderr)
         return 0
     try:
-        models.check_pressure(force)
+        models.check_pressure(force, models.tts_model())
         import sounddevice as sd
 
         model = models.load_tts(models.tts_model())

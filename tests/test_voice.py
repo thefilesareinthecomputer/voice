@@ -184,6 +184,88 @@ class TestPressure(unittest.TestCase):
         self.assertEqual(run.call_args.args[0][0], "/usr/sbin/sysctl")
 
 
+class TestFreeMemory(unittest.TestCase):
+    """A large local model resident: the free memory decides, not the pressure level."""
+
+    VM_STAT = ("Mach Virtual Memory Statistics: (page size of 16384 bytes)\n"
+               "Pages free:                                  100.\n"
+               "Pages wired down:                           1000.\n"
+               "Pages purgeable:                             200.\n"
+               "Anonymous pages:                            3000.\n"
+               "Pages occupied by compressor:                500.\n")
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(tmp.cleanup)
+        cls.model = Path(tmp.name) / "big-model"
+        cls.model.mkdir()
+        (cls.model / "model.safetensors").write_bytes(b"\0" * 4096)
+
+    def check(self, free_mb: str, level: str = "4") -> None:
+        with mock.patch.dict(os.environ, {"VOICE_MEMORY_AVAILABLE_MB": free_mb, "VOICE_PRESSURE_LEVEL": level}), \
+                mock.patch.object(models, "biggest_process", return_value="llama-server (48G)"):
+            models.check_pressure(repo=str(self.model))
+
+    def test_critical_pressure_with_room_for_the_model_loads(self) -> None:
+        self.check("1025")  # 4 KB of weights plus the 1 GB headroom fits in 1025 MB
+
+    def test_too_little_free_memory_refuses_and_says_why_at_any_pressure(self) -> None:
+        for level in ("1", "4"):
+            with self.subTest(level=level), self.assertRaises(models.MemoryPressure) as caught:
+                self.check("512", level)
+            self.assertEqual(str(caught.exception),
+                             "not enough free memory: big-model needs 1.0 GB and 0.5 GB is free. "
+                             "llama-server (48G) uses the most; quit or unload it, then retry, or pass --force")
+
+    def test_force_skips_the_measurement(self) -> None:
+        with mock.patch.object(models, "available_bytes") as measure:
+            models.check_pressure(force=True, repo=str(self.model))
+        measure.assert_not_called()
+
+    def test_need_is_the_weights_plus_headroom(self) -> None:
+        self.assertEqual(models.needed_bytes(str(self.model)), 4096 + models.LOAD_HEADROOM)
+
+    def test_free_memory_is_total_less_memory_used(self) -> None:
+        used = (3000 - 200 + 1000 + 500) * 16384
+        self.assertEqual(models.available_from_vm_stat(self.VM_STAT, 10**9), 10**9 - used)
+
+    def test_unreadable_vm_stat_falls_back_to_the_pressure_level(self) -> None:
+        for garbage in ("", "Pages free: 100.\n", self.VM_STAT.replace("Anonymous pages", "Anon")):
+            with self.subTest(garbage=garbage):
+                self.assertIsNone(models.available_from_vm_stat(garbage, 10**9))
+        with mock.patch.dict(os.environ, {"VOICE_PRESSURE_LEVEL": "4"}), \
+                mock.patch.object(models, "available_bytes", return_value=None), \
+                self.assertRaisesRegex(models.MemoryPressure, "memory pressure is critical"):
+            models.check_pressure(repo=str(self.model))
+
+    def test_a_failed_reading_says_so_on_stderr(self) -> None:
+        env = {k: v for k, v in os.environ.items() if k not in ("VOICE_PRESSURE_LEVEL", "VOICE_MEMORY_AVAILABLE_MB")}
+        with mock.patch.dict(os.environ, env, clear=True), \
+                mock.patch.object(models.subprocess, "run", side_effect=OSError), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertIsNone(models.available_bytes())
+        self.assertEqual(err.getvalue(),
+                         "voice: free memory could not be read; using the memory-pressure level instead\n")
+
+    def test_a_simulated_pressure_level_never_mixes_with_the_real_free_memory(self) -> None:
+        with mock.patch.dict(os.environ, {"VOICE_PRESSURE_LEVEL": "4"}), \
+                mock.patch.object(models.subprocess, "run") as run:
+            os.environ.pop("VOICE_MEMORY_AVAILABLE_MB", None)
+            self.assertIsNone(models.available_bytes())
+        run.assert_not_called()
+
+    def test_biggest_process_reads_top_and_rejects_garbage(self) -> None:
+        top = SimpleNamespace(stdout="Processes: 500 total\n\nMEM  COMMAND\n48G  llama-server\n")
+        with mock.patch.object(models.subprocess, "run", return_value=top) as run:
+            self.assertEqual(models.biggest_process(), "llama-server (48G)")
+        self.assertEqual(run.call_args.args[0][0], "/usr/bin/top")
+        for out in ("", "MEM  COMMAND\n", "garbage"):
+            with self.subTest(out=out), mock.patch.object(models.subprocess, "run",
+                                                          return_value=SimpleNamespace(stdout=out)):
+                self.assertIsNone(models.biggest_process())
+
+
 class TestLoaded(unittest.TestCase):
     def test_model_is_released_after_the_block_even_on_error(self) -> None:
         loader = mock.Mock(return_value="model")
@@ -550,6 +632,7 @@ class TestToggle(TempState):
     def test_critical_pressure_at_the_stop_waits_then_keeps_the_take(self):
         levels = iter([4, 4, 1])
         with mock.patch.object(models, "pressure_level", side_effect=lambda: next(levels)), \
+                mock.patch.object(models, "available_bytes", return_value=None), \
                 mock.patch.object(listen.time, "sleep") as sleep:
             code, notes, transcribe = self.stop_take(np.ones(16000, dtype="float32"))
         self.assertEqual(code, 0)
@@ -635,6 +718,22 @@ class TestToggle(TempState):
             self.assertEqual(listen.toggle(1800.0, True, False), 4)
         popen.assert_not_called()
         self.assertIn("voice setup", notes[-1][1])
+
+    def test_a_start_refused_for_memory_names_the_holder_and_the_next_step(self):
+        notes: list[tuple[str, str]] = []
+        with mock.patch.dict(os.environ, {"VOICE_MEMORY_AVAILABLE_MB": "512"}), \
+                mock.patch.object(models, "stt_model", return_value=models.STT_MODEL), \
+                mock.patch.object(models, "needed_bytes", return_value=3 * 2**30), \
+                mock.patch.object(models, "biggest_process", return_value="ollama (40G)"), \
+                mock.patch.object(listen.subprocess, "Popen") as popen, \
+                mock.patch.object(listen, "cue"), \
+                mock.patch.object(listen, "notify", side_effect=lambda t, m: notes.append((t, m))):
+            self.assertEqual(listen.toggle(1800.0, True, False), 3)
+        popen.assert_not_called()
+        self.assertEqual(notes, [("voice: not started",
+                                  "Not enough free memory: parakeet-tdt-0.6b-v2 needs 3.0 GB and 0.5 GB is free. "
+                                  "ollama (40G) uses the most; quit or unload it, or run `voice shrink` for a "
+                                  "smaller model, then retry, or pass --force.")])
 
     def test_notify_never_waits_for_osascript(self):
         with mock.patch.object(listen.subprocess, "run", side_effect=AssertionError("blocking")), \

@@ -207,7 +207,8 @@ The level is saved for that microphone only, from the quietest spot that passed.
 - **Nothing is heard, or "No sound reached the microphone."** The app that runs `voice` has no microphone access. That's your terminal, or Shortcuts for the keyboard shortcut. Turn it on in **System Settings > Privacy & Security > Microphone**.
 - **Your turn ends too early, never ends, or misses quiet words.** Run `voice calibrate`. It rates how well the microphone hears you and suggests a fix.
 - **No sound plays.** Run `voice speak "hello"`. If that's silent too, check your Mac's sound output.
-- **The shortcut does nothing, or you hear the error sound.** A notification says why. "model missing" means you need to run `voice setup`.
+- **The key combination only beeps, and no microphone dot shows.** The shortcut has no key combination on this Mac, so macOS beeps at an unknown key. A shortcut that syncs from another Mac can arrive without one. Open it in Shortcuts, then add it under **Add Keyboard Shortcut**.
+- **The shortcut does nothing, or you hear the error sound.** A notification says why. "model missing" means you need to run `voice setup`. "Not enough free memory" names the process using the most memory, often a local LLM. Unload it or quit it, or run `voice shrink`, then press again.
 - **"Waiting for memory."** Memory was very low when you stopped. Your recording is kept, and it transcribes when memory frees up.
 - **"Failed."** The error is in `~/.local/state/claude-voice/`, in `listen.log` or `chat.log`. The logs never hold what you said.
 
@@ -253,7 +254,13 @@ The first lists the exact package versions from `uv.lock`, the ones the tests an
 
 Every command is its own short process: it loads one model, does its job and frees the model before it exits. There are two exceptions: the background speaker holds Kokoro from `voice speak --warm` until `--release` or ten minutes with no request, and `voice chat` holds Parakeet while its loop is on. Closing the terminal window or ending `voice chat` with a kill still releases what that session loaded.
 
-Before loading a model, `voice` checks macOS's memory-pressure level. At critical, it refuses with a message instead of pushing the machine into swap. `--force` loads anyway.
+Before loading a model, `voice` checks that the free memory covers it. Free memory is your Mac's memory less what Activity Monitor calls Memory Used, and a model counts as its weights plus 1 GB. The dictation model needs about 3.3 GB, or about 2.2 GB after `voice shrink`.
+
+- **Enough free memory:** the model loads, even at critical memory pressure. A large local LLM that leaves room doesn't stop `voice`.
+- **Not enough:** `voice` refuses instead of pushing the machine into swap. The message says how much the model needs, how much is free, and which process uses the most memory.
+- **Free memory can't be read:** `voice` falls back to macOS's memory-pressure level and refuses only at critical.
+
+`--force` loads anyway.
 
 ### Privacy
 

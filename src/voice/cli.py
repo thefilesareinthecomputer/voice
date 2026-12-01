@@ -70,13 +70,13 @@ def main(argv: list[str] | None = None) -> int:
     speak.add_argument("--stop", action="store_true", help="stop whatever is playing")
     speak.add_argument("--voice", help="speaking voice, such as heart, fenrir or bf_emma (see `voice voices`)")
     speak.add_argument("--speed", type=number(0.5, 2.0), help="speaking speed from 0.5 to 2.0; 1.0 is normal")
-    speak.add_argument("--force", action="store_true", help="load even under critical memory pressure")
+    speak.add_argument("--force", action="store_true", help="load even when free memory looks too low")
     speak.add_argument("--warm", action="store_true",
                        help="start the resident speaker in the background (about 450 MB), so speech starts at once")
     speak.add_argument("--release", action="store_true", help="stop playback and the resident speaker, freeing it")
 
     serve = sub.add_parser("serve", help="run the resident speaker in the foreground (speak --warm starts it)")
-    serve.add_argument("--force", action="store_true", help="load even under critical memory pressure")
+    serve.add_argument("--force", action="store_true", help="load even when free memory looks too low")
 
     sub.add_parser("voices", help="list the speaking voices in the local cache")
 
@@ -95,7 +95,7 @@ def main(argv: list[str] | None = None) -> int:
     listen.add_argument("--preload", action="store_true",
                         help="with --toggle: load the model while you talk, for a shorter wait after the stop "
                              "press; holds about 1.7 GB for the whole recording")
-    listen.add_argument("--force", action="store_true", help="load even under critical memory pressure")
+    listen.add_argument("--force", action="store_true", help="load even when free memory looks too low")
 
     # No guessing at shortened options: one voice does not know goes to the agent as typed.
     chat = sub.add_parser("chat", help="talk with Claude Code, or another agent, hands-free in this terminal",
@@ -110,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
     agent.add_argument("--harness", metavar="PROGRAM",
                        help="run another agent that reports to voice chat itself; see docs/harness-contract.md "
                             "in the voice repository")
-    chat.add_argument("--force", action="store_true", help="load even under critical memory pressure")
+    chat.add_argument("--force", action="store_true", help="load even when free memory looks too low")
     chat.add_argument("--silence", type=number(0.2, 30),
                       help="seconds of quiet that end your turn (default 3)")
     chat.add_argument("--toggle", action="store_true",
