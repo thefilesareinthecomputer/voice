@@ -239,6 +239,7 @@ class TestClient(TempState):
 class TestServeRun(TempState):
     def test_critical_pressure_refuses_before_loading(self) -> None:
         with mock.patch.object(models, "pressure_level", return_value=models.PRESSURE_CRITICAL), \
+                mock.patch.object(models, "available_bytes", return_value=None), \
                 mock.patch.object(models, "load_tts") as load, self.assertRaises(models.MemoryPressure):
             serve.run()
         load.assert_not_called()

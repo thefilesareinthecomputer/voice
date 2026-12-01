@@ -105,7 +105,7 @@ Versions follow [Semantic Versioning](https://semver.org/).
 ## Design rules
 
 - One process per call: a command loads its model, does one job and releases it before it exits. A model stays resident only in a mode the user turned on and can turn off: the background speaker (`voice speak --warm` and `--release`) and the `voice chat` loop.
-- Check memory pressure before every model load, and never load a real model in a test.
+- Check free memory before every model load with `models.check_pressure(force, repo)`, and never load a real model in a test. A test that fakes the pressure level fakes the free memory too (`VOICE_MEMORY_AVAILABLE_MB`, or `available_bytes` patched), so this Mac's real memory never decides it.
 - No network at run time. Only `voice setup` downloads, and every other command loads models from the local cache.
 - No model weights, audio or other large files in the repository.
 - The `voice chat` loop is the same for every agent. What differs per agent, such as how it is started and how its hooks report, lives in `src/voice/harness.py`. A custom agent speaks `docs/harness-contract.md` and needs no code here.

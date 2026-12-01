@@ -4,6 +4,10 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Changed
+
+- `voice` works while a large local LLM is loaded. Before a load, it now compares the free memory with what the model needs (its weights plus 1 GB), instead of refusing at critical memory pressure alone. When the model fits, it loads at any pressure level. When it doesn't, the refusal says how much is needed and free, names the process using the most memory, and suggests `voice shrink` for the dictation model. The keyboard shortcut and `voice chat` show the same text in their notification. Where free memory can't be read, the old pressure-level rule applies.
+
 ## [0.2.0] - 2026-11-30
 
 ### Added
