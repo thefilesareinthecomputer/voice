@@ -60,8 +60,8 @@ Dependabot updates are tested and staged on `develop`:
 - A blocking update goes first, without waiting for other work.
   That means a security fix, or a fix for broken CI or a broken build.
   Merge it on `develop` and open a release pull request right away.
-- Dependabot opens security updates against `main`. After merging one, bring `main` into `develop`:
-  `git merge --ff-only origin/main` when `develop` has no new commits, `git merge origin/main` when it has.
+- Dependabot opens every update, security fixes included, against `develop`, the default branch.
+  Each waits at least 7 days after its release before Dependabot proposes it, except a security fix.
 - With updates waiting on `develop`, release at least once a month.
   Give each update that ships a line in that release's CHANGELOG section.
 
@@ -76,7 +76,8 @@ Dependabot updates are tested and staged on `develop`:
 `main` holds releases only. GitHub enforces this for everyone, admins included:
 
 - `main` changes only through a pull request.
-- The `test` and `audit` CI checks must pass first.
+- The `test` and `audit` CI checks must pass first, and CodeQL must report no high or critical
+  security alert and no error-level alert.
 - `main` can't be force-pushed or deleted. Neither can `develop`.
 
 To release version `X.Y.Z`:
