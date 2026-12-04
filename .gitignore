@@ -34,3 +34,15 @@ models/
 # Working notes stay local
 tasks/
 .claude/
+
+# repo standard
+.env.*
+!.env.example
+*.local.*
+.claude/settings.local.json
+*.pem
+*.key
+.claude/inbox/
+.kg/
+_archive/
+__archive/

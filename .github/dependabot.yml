@@ -1,17 +1,25 @@
+# Weekly updates with a 7-day cooldown, minor and patch grouped (majors one per package), security
+# fixes grouped. Updates open against develop, the default branch, and reach main by a release PR.
 version: 2
-# Version updates go to develop; main changes only through a release pull request from develop.
-# Security updates still open against main, the default branch, and pass the same CI there.
 updates:
   - package-ecosystem: uv
     directory: /
-    target-branch: develop
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      minor-and-patch:
+        update-types: ["minor", "patch"]
+      security:
+        applies-to: security-updates
+        patterns: ["*"]
   - package-ecosystem: github-actions
     directory: /
-    target-branch: develop
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     groups:
       actions:  # one PR for all action bumps; separate PRs edit adjacent lines and conflict
         patterns: ["*"]

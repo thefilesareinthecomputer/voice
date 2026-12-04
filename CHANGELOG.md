@@ -4,6 +4,10 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Changed
+
+- `develop` is now the default branch, so Dependabot opens every update there, security fixes included. Dependabot waits 7 days after a release before proposing it (security fixes excepted), groups minor and patch updates, and groups security fixes. CodeQL now gates merges to `main`. The `.gitignore` covers the repo standard's patterns (env files, keys, local settings, agent mail, graphs, archives).
+
 ## [0.2.1] - 2026-12-01
 
 ### Changed
