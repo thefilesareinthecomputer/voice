@@ -4,6 +4,8 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-05
+
 ### Added
 
 - `voice speak --voice` and `VOICE_NAME` take a blend: a comma-separated list of voices, averaged, where repeating a name weights it. `heart,heart,heart,echo` is three parts heart to one part echo. A blend reads with its first voice's pronunciation.
@@ -105,6 +107,8 @@ All notable changes to this project are listed here. The format follows [Keep a 
 - `voice setup` downloads the default models once; every other command runs offline.
 - Each command loads one model in its own process and releases it before exiting, and refuses to load under critical memory pressure unless `--force` is given.
 
-[Unreleased]: https://github.com/thefilesareinthecomputer/voice/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/thefilesareinthecomputer/voice/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/thefilesareinthecomputer/voice/compare/v0.2.1...v0.3.0
+[0.2.1]: https://github.com/thefilesareinthecomputer/voice/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/thefilesareinthecomputer/voice/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/thefilesareinthecomputer/voice/releases/tag/v0.1.0
