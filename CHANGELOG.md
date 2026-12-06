@@ -14,12 +14,11 @@ All notable changes to this project are listed here. The format follows [Keep a 
 ### Changed
 
 - The default voice is now `af_river` with the `steel` robot effect at full strength, a sci-fi comms sound. For the plain voice from before, set `VOICE_NAME=heart VOICE_ROBOT=0`.
+- `develop` is now the default branch, so Dependabot opens every update there, security fixes included. Dependabot waits 7 days after a release before proposing it (security fixes excepted), groups minor and patch updates, and groups security fixes. CodeQL now gates merges to `main`. The `.gitignore` covers the repo standard's patterns (env files, keys, local settings, agent mail, graphs, archives).
 
 ### Fixed
 
 - The resident speaker answers a request holding a number too big for a float with an error, instead of stopping.
-
-- `develop` is now the default branch, so Dependabot opens every update there, security fixes included. Dependabot waits 7 days after a release before proposing it (security fixes excepted), groups minor and patch updates, and groups security fixes. CodeQL now gates merges to `main`. The `.gitignore` covers the repo standard's patterns (env files, keys, local settings, agent mail, graphs, archives).
 
 ## [0.2.1] - 2026-12-01
 
