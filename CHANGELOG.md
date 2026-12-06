@@ -4,9 +4,25 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-05
+
+### Added
+
+- `voice speak --voice` and `VOICE_NAME` take a blend: a comma-separated list of voices, averaged, where repeating a name weights it. `heart,heart,heart,echo` is three parts heart to one part echo. A blend reads with its first voice's pronunciation.
+- A robot effect, so listeners remember they are hearing a machine. `voice speak --robot AMOUNT` (0 to 1, or `VOICE_ROBOT`) sets how much to mix in, and `--robot-style` (or `VOICE_ROBOT_STYLE`) picks `ring`, `metal`, `tin`, `steel`, `silicon` or `crush`. It applies to `voice chat` too, and keeps each sentence as loud as the plain voice. A resident speaker started before this change plays with no effect until it restarts (`voice speak --release`).
+
 ### Changed
 
+- The default voice is now `af_river` with the `steel` robot effect at full strength, a sci-fi comms sound. For the plain voice from before, set `VOICE_NAME=heart VOICE_ROBOT=0`.
 - `develop` is now the default branch, so Dependabot opens every update there, security fixes included. Dependabot waits 7 days after a release before proposing it (security fixes excepted), groups minor and patch updates, and groups security fixes. CodeQL now gates merges to `main`. The `.gitignore` covers the repo standard's patterns (env files, keys, local settings, agent mail, graphs, archives).
+
+### Fixed
+
+- The resident speaker answers a request holding a number too big for a float with an error, instead of stopping.
+
+### Dependencies
+
+- `filelock` 4.2.4 to 4.3.3, which fixes the security advisories published against 4.2.4. Tested by CI and a live `voice speak` (the model loader takes its cache locks through it).
 
 ## [0.2.1] - 2026-12-01
 
@@ -94,6 +110,8 @@ All notable changes to this project are listed here. The format follows [Keep a 
 - `voice setup` downloads the default models once; every other command runs offline.
 - Each command loads one model in its own process and releases it before exiting, and refuses to load under critical memory pressure unless `--force` is given.
 
-[Unreleased]: https://github.com/thefilesareinthecomputer/voice/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/thefilesareinthecomputer/voice/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/thefilesareinthecomputer/voice/compare/v0.2.1...v0.3.0
+[0.2.1]: https://github.com/thefilesareinthecomputer/voice/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/thefilesareinthecomputer/voice/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/thefilesareinthecomputer/voice/releases/tag/v0.1.0

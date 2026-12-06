@@ -68,8 +68,15 @@ def main(argv: list[str] | None = None) -> int:
     speak = sub.add_parser("speak", help="read text aloud")
     speak.add_argument("text", nargs="*", help="the text; read from stdin when absent")
     speak.add_argument("--stop", action="store_true", help="stop whatever is playing")
-    speak.add_argument("--voice", help="speaking voice, such as heart, fenrir or bf_emma (see `voice voices`)")
+    speak.add_argument("--voice", help="speaking voice, such as heart, fenrir or bf_emma (see `voice voices`); "
+                       "a comma-separated list blends them, and repeating a name weights it, "
+                       "so heart,heart,heart,echo is three parts heart to one part echo")
     speak.add_argument("--speed", type=number(0.5, 2.0), help="speaking speed from 0.5 to 2.0; 1.0 is normal")
+    speak.add_argument("--robot", type=number(0.0, 1.0), metavar="AMOUNT",
+                       help="how much robot effect to mix in, from 0 (none) to 1 (the default); overrides VOICE_ROBOT")
+    speak.add_argument("--robot-style", choices=("ring", "metal", "tin", "steel", "silicon", "crush"),
+                       help="the robot effect: ring, metal, tin, steel (the default), silicon or crush; "
+                       "overrides VOICE_ROBOT_STYLE")
     speak.add_argument("--force", action="store_true", help="load even when free memory looks too low")
     speak.add_argument("--warm", action="store_true",
                        help="start the resident speaker in the background (about 450 MB), so speech starts at once")
@@ -167,7 +174,7 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"voice speak: the text on stdin is over {MAX_TEXT:,} characters", file=sys.stderr)
                     return 2
             return cmd.run(text, stop=args.stop, force=args.force, voice=args.voice, speed=args.speed,
-                           warm=args.warm, release=args.release)
+                           warm=args.warm, release=args.release, robot=args.robot, style=args.robot_style)
         if args.command == "serve":
             from voice import serve as cmd
 

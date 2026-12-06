@@ -171,8 +171,10 @@ voice speak --stop
 - A new `speak` stops the one already playing.
 - On its own, `speak` takes about 4 seconds to start. `voice speak --warm` keeps the model loaded in the background, about 450 MB, so each `speak` starts in about half a second. `voice speak --release` frees it, and it frees itself after ten minutes with no request.
 - `--speed` goes from 0.5 to 2.0.
-- `voice voices` lists the 54 voices. In a name such as `af_heart`, the first letter is the language the voice was trained on: `a` American English, `b` British English, `e` Spanish, `f` French, `h` Hindi, `i` Italian, `j` Japanese, `p` Brazilian Portuguese, `z` Mandarin. The second letter is `f` female or `m` male. Every voice reads English: `b` voices with British pronunciation, all others with American, each in its own sound. The default is `af_heart`.
-- `VOICE_NAME` sets the voice for every command, including `voice chat`: `VOICE_NAME=fenrir voice chat --continue`. The part after the underscore is enough, as in `fenrir` or `heart`, here and with `--voice`. A few short names belong to two voices, such as `santa` (`am_santa` and `em_santa`); use the full name for those.
+- `voice voices` lists the 54 voices. In a name such as `af_heart`, the first letter is the language the voice was trained on: `a` American English, `b` British English, `e` Spanish, `f` French, `h` Hindi, `i` Italian, `j` Japanese, `p` Brazilian Portuguese, `z` Mandarin. The second letter is `f` female or `m` male. Every voice reads English: `b` voices with British pronunciation, all others with American, each in its own sound. The default is `af_river`, with the `steel` robot effect at full strength (below). Top picks with that effect, besides river: `af_heart`, `jm_kumo`, `am_onyx`, `am_eric`, `bf_emma` and `bm_fable`. Try one with `VOICE_NAME=onyx`.
+- `VOICE_NAME` sets the voice for every command, including `voice chat`: `VOICE_NAME=fenrir voice chat --continue`. The part after the underscore is enough, as in `fenrir` or `heart`, here and with `--voice`. A few short names belong to more than one voice, such as `santa` (`am_santa`, `em_santa` and `pm_santa`); use the full name for those.
+- A comma-separated list blends voices, and repeating a name weights it: `voice speak --voice heart,heart,heart,echo "Hello."` is three parts heart to one part echo. This works with `VOICE_NAME` too.
+- The voice plays through a robot effect, so listeners remember they are hearing a machine. `--robot` sets how much, from 0 (none) to 1 (the default), and `--robot-style` picks it: `ring` (a film robot's flutter), `metal` (a brighter clang), `tin` (spoken inside a metal can), `steel` (the default: deeper and more resonant, like a starship's comms), `silicon` (steel ringing louder and longer) or `crush` (a cheap digital chip). The effect keeps each sentence as loud as the plain voice. `VOICE_ROBOT` and `VOICE_ROBOT_STYLE` set them for every command, including `voice chat`; for the plain voice from before, use `VOICE_NAME=heart VOICE_ROBOT=0`.
 
 ## A smaller dictation model
 
@@ -234,8 +236,10 @@ Measured on an M1 with 16 GB: Parakeet loads in about 3 s and transcribes 8 seco
 |---|---|---|
 | `VOICE_STT_MODEL` | the 16-bit copy once `voice shrink` made it, else `mlx-community/parakeet-tdt-0.6b-v2` | the speech-to-text model: a Parakeet build, as a Hugging Face repo or a local folder |
 | `VOICE_TTS_MODEL` (or `VOICE_MODEL`) | `mlx-community/Kokoro-82M-bf16` | the text-to-speech model: a Kokoro build, as a repo or a folder; the voices come from its `voices` folder |
-| `VOICE_NAME` | `af_heart` | the speaking voice, by full or short name (`heart`); `--voice` overrides it |
+| `VOICE_NAME` | `af_river` | the speaking voice, by full or short name (`river`), or a comma-separated blend; `--voice` overrides it |
 | `VOICE_SPEED` | `1.0` | the speaking speed, from 0.5 to 2.0; `--speed` overrides it |
+| `VOICE_ROBOT` | `1` | how much robot effect to mix in, from 0 (none) to 1; `--robot` overrides it |
+| `VOICE_ROBOT_STYLE` | `steel` | the robot effect: `ring`, `metal`, `tin`, `steel`, `silicon` or `crush`; `--robot-style` overrides it |
 
 A local folder is an absolute path or one starting with `~`. Any other name is a Hugging Face repo, never a folder in the current directory.
 

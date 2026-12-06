@@ -22,6 +22,12 @@ PIDFILE = state.STATE / "speak.pid"
 # ticket is still the newest, so speech never plays out of order and a stop clears the queue.
 TICKET = state.STATE / "speak.latest"
 SPEED_RANGE = (0.5, 2.0)
+MAX_BLEND = 16  # names in one blend; Kokoro loads and averages each
+ROBOT_HZ = 50.0   # the ring style's modulation frequency
+METAL_HZ = 160.0  # the metal style's
+ROBOT_STYLES = ("ring", "metal", "tin", "steel", "silicon", "crush")  # see `robotize`
+# The out-of-the-box sound: a sci-fi comms voice, so listeners remember they are hearing a machine.
+DEFAULT_VOICE, DEFAULT_ROBOT, DEFAULT_ROBOT_STYLE = "af_river", 1.0, "steel"
 
 
 def stop_previous() -> None:
@@ -48,7 +54,8 @@ def newest() -> str:
 
 def settings(voice: str | None = None, speed: float | None = None) -> tuple[str, float, str]:
     """The voice, the speed and the pronunciation code. A flag beats the environment, which beats the default."""
-    voice = full_name(voice or os.environ.get("VOICE_NAME", "af_heart"))
+    names = (voice or os.environ.get("VOICE_NAME", DEFAULT_VOICE)).split(",")
+    voice = ",".join(full_name(n.strip()) for n in names)
     if speed is None:
         low, high = SPEED_RANGE
         try:
@@ -60,10 +67,81 @@ def settings(voice: str | None = None, speed: float | None = None) -> tuple[str,
     return voice, speed, language(voice)
 
 
+def robot_amount(amount: float | None = None) -> float:
+    """How much of the robot effect to mix in, from 0 (none) to 1. A flag beats VOICE_ROBOT, which beats the default."""
+    if amount is None:
+        try:
+            amount = float(os.environ.get("VOICE_ROBOT", str(DEFAULT_ROBOT)))
+        except ValueError:
+            amount = math.nan
+    if not (math.isfinite(amount) and 0 <= amount <= 1):
+        raise SystemExit("voice: the robot amount (--robot or VOICE_ROBOT) must be a number from 0 to 1, such as 0.25")
+    return amount
+
+
+def robot_style(style: str | None = None) -> str:
+    """Which robot effect to use (see `robotize`). A flag beats VOICE_ROBOT_STYLE, which beats the default."""
+    style = style or os.environ.get("VOICE_ROBOT_STYLE", DEFAULT_ROBOT_STYLE)
+    if style not in ROBOT_STYLES:
+        raise SystemExit(f"voice: no robot style named {style!r}; the styles are {', '.join(ROBOT_STYLES)}")
+    return style
+
+
+def echoes(samples: Any, gap: int, gain: float, count: int) -> Any:
+    """`samples` plus `count` copies, each `gap` samples later and `gain` times quieter than the
+    one before, scaled back to the original loudness. Close, even echoes make a metallic ring."""
+    wet = samples.copy()
+    for k in range(1, count + 1):
+        if k * gap < len(samples):
+            wet[k * gap:] += gain ** k * samples[:-k * gap]
+    return wet / sum(gain ** k for k in range(count + 1))
+
+
+def robotize(audio: Any, rate: int, amount: float, start: int = 0, style: str = "ring") -> Any:
+    """Mix `amount` of a robot-sounding copy into `audio`. The styles:
+    - ring: the voice times a ROBOT_HZ sine, the film robot's flutter
+    - metal: the same at METAL_HZ, brighter and more clanging
+    - tin: the voice plus fading echoes 4 ms apart, as if spoken inside a metal can
+    - steel: tin made deeper and more resonant, the comms voice of a film starship
+    - silicon: steel ringing louder and longer
+    - crush: the voice at 16 levels and a quarter of the sample rate, a cheap digital chip
+    `start` is the first sample's position in the reply, so the sine runs on unbroken from one
+    sentence to the next. The tin echoes start fresh each sentence, which falls in a pause."""
+    import numpy as np
+
+    samples = np.asarray(audio, dtype=np.float32)
+    if samples.ndim != 1:
+        raise ValueError(f"robotize takes mono audio, not shape {samples.shape}")
+    if style in ("ring", "metal"):
+        hz = ROBOT_HZ if style == "ring" else METAL_HZ
+        t = (start + np.arange(samples.shape[0])) / rate
+        wet = samples * np.sin(2 * np.pi * hz * t).astype(np.float32)
+    elif style == "tin":
+        wet = echoes(samples, int(rate * 0.004), 0.6, 5)
+    elif style == "steel":
+        # two sets of echoes at gaps with no common beat ring longer and lower than tin
+        wet = (echoes(samples, int(rate * 0.0053), 0.78, 14) + echoes(samples, int(rate * 0.0071), 0.72, 12)) / 2
+    elif style == "silicon":
+        # steel's echoes, louder and ringing longer
+        wet = (echoes(samples, int(rate * 0.0053), 0.86, 24) + echoes(samples, int(rate * 0.0071), 0.82, 20)) / 2
+    elif style == "crush":
+        held = np.repeat(samples[::4], 4)[:len(samples)]
+        wet = np.round(held * 8) / 8
+    else:
+        raise ValueError(f"no robot style named {style!r}; the styles are {', '.join(ROBOT_STYLES)}")
+    mixed = (1 - amount) * samples + amount * wet
+    # Echoes partly cancel and the sine halves the power, so match the sentence's original loudness.
+    before, after = np.sqrt(np.mean(samples ** 2)), np.sqrt(np.mean(mixed ** 2))
+    if after > 0:
+        mixed *= before / after
+    return np.clip(mixed, -1.0, 1.0)
+
+
 def language(voice: str) -> str:
     """Kokoro's pronunciation code for a voice. A name starts with its language, such as `a`
     American English, `b` British English or `e` Spanish. `voice` reads English, so a British
-    voice keeps British pronunciation and every other voice reads with American English."""
+    voice keeps British pronunciation and every other voice reads with American English.
+    A blend reads with its first voice's pronunciation."""
     return "b" if voice.startswith("b") else "a"
 
 
@@ -93,41 +171,63 @@ def full_name(name: str) -> str:
 
 def voice_file(name: str) -> str:
     """The file of a listed voice. Handing mlx-audio a path keeps it from looking up the name in
-    its own default repo, or downloading it, and the listing check keeps the name inside the folder."""
+    its own default repo, or downloading it, and the listing check keeps the name inside the folder.
+
+    A comma-separated blend, such as `af_heart,af_heart,af_heart,am_echo`, gives the files joined
+    the same way: Kokoro averages them, so a name given three times weighs three parts in four."""
     folder = voice_folder()
     if folder is None:
         raise models.ModelMissing(f"{models.tts_model()} is not on this machine; run `voice setup` first")
-    if name not in voices(folder):
-        raise SystemExit(f"voice: no voice named {name!r}; `voice voices` lists them")
-    return str(folder / f"{name}.safetensors")
+    names = name.split(",")
+    if len(names) > MAX_BLEND:
+        raise SystemExit(f"voice: a blend takes at most {MAX_BLEND} names, not {len(names)}")
+    listed = voices(folder)
+    for one in names:
+        if one not in listed:
+            raise SystemExit(f"voice: no voice named {one!r}; `voice voices` lists them")
+    if len(names) > 1 and "," in str(folder):
+        raise SystemExit(f"voice: can't blend voices from {folder}, since Kokoro splits on its comma; "
+                         "move the model to a folder without one and set VOICE_MODEL")
+    return ",".join(str(folder / f"{one}.safetensors") for one in names)
 
 
 def render(model: Any, text: str, voice_path: str, speed: float, lang: str, audio: Any,
-           cancel: threading.Event | None = None, guard: Any = None) -> None:
+           cancel: threading.Event | None = None, guard: Any = None, robot: float = 0.0,
+           style: str = "ring") -> None:
     """Play `text` through `audio` (sounddevice), making each sentence while the one before it
     plays, so there is no gap between them. A set `cancel` ends it before the next sentence;
-    `guard` is held while a sentence starts, so a stop taken under it cannot be missed."""
+    `guard` is held while a sentence starts, so a stop taken under it cannot be missed.
+    `robot` mixes in that much of the robot effect in `style` (see `robotize`)."""
+    position = 0
     for result in model.generate(text, voice=voice_path, speed=speed, lang_code=lang):
+        rate = int(result.sample_rate)
+        sound = result.audio
+        if robot:
+            sound = robotize(sound, rate, robot, position, style)
+            position += len(sound)
         audio.wait()
         with guard or contextlib.nullcontext():
             if cancel is not None and cancel.is_set():
                 return
-            audio.play(result.audio, int(result.sample_rate))
+            audio.play(sound, rate)
     audio.wait()
 
 
-def play(text: str, force: bool = False, voice: str | None = None, speed: float | None = None) -> None:
+def play(text: str, force: bool = False, voice: str | None = None, speed: float | None = None,
+         robot: float | None = None, style: str | None = None) -> None:
     """Load the model, speak `text`, release the model: the one-shot path, when no server runs."""
     import sounddevice as sd
 
     voice, speed, lang = settings(voice, speed)
+    amount, style = robot_amount(robot), robot_style(style)
     path = voice_file(voice)
     with models.loaded(models.load_tts, models.tts_model(), force) as model:
-        render(model, text, path, speed, lang, sd)
+        render(model, text, path, speed, lang, sd, robot=amount, style=style)
 
 
 def run(text: str | None, stop: bool = False, force: bool = False, voice: str | None = None,
-        speed: float | None = None, warm: bool = False, release: bool = False) -> int:
+        speed: float | None = None, warm: bool = False, release: bool = False,
+        robot: float | None = None, style: str | None = None) -> int:
     from voice import serve
 
     state.folder()
@@ -145,7 +245,7 @@ def run(text: str | None, stop: bool = False, force: bool = False, voice: str | 
     take_ticket(ticket)
     stop_previous()
     name, rate, _ = settings(voice, speed)
-    reply = serve.say(text, name, rate)
+    reply = serve.say(text, name, rate, robot_amount(robot), robot_style(style))
     if reply is not None:
         if reply.startswith("error"):
             raise SystemExit(f"voice: {reply.removeprefix('error: ')}")
@@ -157,7 +257,7 @@ def run(text: str | None, stop: bool = False, force: bool = False, voice: str | 
         if newest() != ticket:
             return 0  # a newer request, or a stop, came in while this one waited
         state.write_pid(lock, os.getpid())
-        play(text, force, voice, speed)
+        play(text, force, voice, speed, robot, style)
     finally:
         os.close(lock)
     return 0

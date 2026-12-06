@@ -136,9 +136,20 @@ class TestRequests(TempState):
 
     def test_say_resolves_the_voice_and_hands_the_connection_to_the_speaker(self) -> None:
         with mock.patch.object(speak, "voice_file", return_value="/m/voices/bf_emma.safetensors"):
+            # an older client sends no robot effect, so none plays
             serve.handle(self.speaker, self.conn, {"op": "say", "text": "hi", "voice": "bf_emma", "speed": 1.2})
-        self.speaker.say.assert_called_once_with(self.conn, "hi", "/m/voices/bf_emma.safetensors", 1.2, "b")
-        self.assertFalse(self.conn.closed.is_set())  # the speaker answers once playback ends
+            self.speaker.say.assert_called_once_with(self.conn, "hi", "/m/voices/bf_emma.safetensors", 1.2, "b",
+                                                     0.0, "ring")
+            self.assertFalse(self.conn.closed.is_set())  # the speaker answers once playback ends
+            serve.handle(self.speaker, Reply(), {"op": "say", "text": "hi", "voice": "bf_emma", "speed": 1.2,
+                                                 "robot": 0.15, "robot_style": "tin"})
+            self.assertEqual(self.speaker.say.call_args.args[-2:], (0.15, "tin"))
+            for bad in ({"robot": 2}, {"robot": "x"}, {"robot": None}, {"robot": True}, {"robot_style": "loud"},
+                        {"robot_style": None}, {"robot_style": ""}, {"robot_style": 0}):
+                conn = Reply()
+                serve.handle(self.speaker, conn, {"op": "say", "text": "hi", "voice": "bf_emma", "speed": 1.0, **bad})
+                self.assertTrue(conn.sent.startswith(b"error"), bad)
+        self.assertEqual(self.speaker.say.call_count, 2)
 
     def test_an_unknown_voice_is_an_error_and_plays_nothing(self) -> None:
         serve.handle(self.speaker, self.conn, {"op": "say", "text": "hi", "voice": "../x", "speed": 1.0})
@@ -175,9 +186,19 @@ class TestClient(TempState):
         self.serve_in_thread(speaker)
         with mock.patch.object(speak, "voice_file", return_value="v.safetensors"), \
                 mock.patch.object(speak, "play") as one_shot:
-            self.assertEqual(speak.run("hello", voice="af_heart", speed=1.0), 0)
+            self.assertEqual(speak.run("hello", voice="af_heart", speed=1.0, robot=0.5, style="tin"), 0)
         one_shot.assert_not_called()
-        self.assertEqual(speaker.say.call_args.args[1:], ("hello", "v.safetensors", 1.0, "a"))
+        self.assertEqual(speaker.say.call_args.args[1:], ("hello", "v.safetensors", 1.0, "a", 0.5, "tin"))
+
+    def test_a_number_too_big_for_a_float_is_an_error_not_a_crash(self) -> None:
+        speaker = mock.Mock()
+        self.serve_in_thread(speaker)
+        for field in ("speed", "robot"):
+            message = {"op": "say", "text": "hi", "voice": "af_heart", "speed": 1.0, field: 10 ** 400}
+            with mock.patch.object(speak, "voice_file", return_value="v.safetensors"):
+                self.assertTrue(serve.request(message).startswith("error"), field)
+        self.assertEqual(serve.request({"op": "ping"}), "ok")  # still serving
+        speaker.say.assert_not_called()
 
     def test_stop_reaches_the_server(self) -> None:
         speaker = mock.Mock()
