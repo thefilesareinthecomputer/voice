@@ -874,7 +874,7 @@ class TestSpeak(TempState):
 
         with mock.patch.object(speak, "play", side_effect=play) as player, mock.patch("signal.signal"):
             self.assertEqual(speak.run("hello"), 0)
-        player.assert_called_once_with("hello", False, None, None)
+        player.assert_called_once_with("hello", False, None, None, None, None)
         self.assertIsNone(state.holder(speak.PIDFILE))
 
     def test_stop_signals_only_a_live_speaker(self) -> None:
@@ -893,7 +893,7 @@ class TestSpeak(TempState):
             self.assertEqual(speak.settings(), ("am_michael", 1.2, "a"))
             self.assertEqual(speak.settings("bf_emma", 0.9), ("bf_emma", 0.9, "b"))
         with mock.patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(speak.settings(), ("af_heart", 1.0, "a"))
+            self.assertEqual(speak.settings(), ("af_river", 1.0, "a"))
 
     def test_a_voice_can_be_named_by_its_short_name(self) -> None:
         listed = ["af_heart", "am_fenrir", "am_santa", "bf_emma", "em_santa"]
@@ -909,6 +909,8 @@ class TestSpeak(TempState):
                 self.assertEqual(speak.settings()[2], "a")  # every voice reads English
             with mock.patch.dict(os.environ, {"VOICE_NAME": "nobody"}, clear=True):
                 self.assertEqual(speak.settings()[0], "nobody")  # voice_file reports it
+            # a blend resolves each name and reads with its first voice's pronunciation
+            self.assertEqual(speak.settings("emma, heart,fenrir"), ("bf_emma,af_heart,am_fenrir", 1.0, "b"))
 
     def test_a_voice_plays_from_the_loaded_models_own_folder_and_nowhere_else(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -926,14 +928,31 @@ class TestSpeak(TempState):
                     mock.patch.object(models, "loaded", loaded):
                 self.assertEqual(speak.voices(), ["bf_emma"])
                 speak.play("hello", voice="bf_emma")
-                for name in ("af_missing", "../voices/bf_emma", "/etc/x.safetensors"):
-                    with self.assertRaises(SystemExit):
+                for name in ("af_missing", "../voices/bf_emma", "/etc/x.safetensors",
+                             "bf_emma,af_missing", "bf_emma,", "bf_emma,/etc/x.safetensors"):
+                    with self.assertRaises(SystemExit) as caught:
                         speak.play("hello", voice=name)
+                    self.assertIn("no voice named", str(caught.exception))
+                # Kokoro averages comma-separated files, so a repeated name weighs more
+                self.assertEqual(speak.voice_file("bf_emma,bf_emma"),
+                                 ",".join([str(Path(tmp) / "voices" / "bf_emma.safetensors")] * 2))
+                speak.voice_file(",".join(["bf_emma"] * speak.MAX_BLEND))
+                with self.assertRaises(SystemExit) as caught:
+                    speak.voice_file(",".join(["bf_emma"] * (speak.MAX_BLEND + 1)))
+                self.assertIn("at most 16 names", str(caught.exception))
         kwargs = model.generate.call_args.kwargs
         # a path, so mlx-audio neither falls back to its own default repo nor tries a download
         self.assertEqual(kwargs["voice"], str(Path(tmp) / "voices" / "bf_emma.safetensors"))
         self.assertEqual(kwargs["lang_code"], "b")
         model.generate.assert_called_once()
+        with tempfile.TemporaryDirectory(suffix=",x") as tmp, \
+                mock.patch.dict(os.environ, {"VOICE_MODEL": tmp}):
+            (Path(tmp) / "voices").mkdir()
+            (Path(tmp) / "voices" / "bf_emma.safetensors").write_bytes(b"")
+            self.assertTrue(speak.voice_file("bf_emma").endswith("bf_emma.safetensors"))
+            with self.assertRaises(SystemExit) as caught:
+                speak.voice_file("bf_emma,bf_emma")
+            self.assertIn("can't blend", str(caught.exception))
 
     def test_a_bad_speed_setting_is_a_clear_error(self) -> None:
         with mock.patch.dict(os.environ, {"VOICE_SPEED": "fast"}), self.assertRaises(SystemExit) as caught:
@@ -963,7 +982,7 @@ class TestSpeak(TempState):
 
         with mock.patch.dict(sys.modules, {"sounddevice": sd}), mock.patch.object(models, "loaded", loaded), \
                 mock.patch.object(speak, "voice_file", return_value="/v/af_heart.safetensors"):
-            speak.play("three sentences")
+            speak.play("three sentences", robot=0.0)  # the fake sentences are numbers, not audio
         self.assertEqual(events, ["made 1", "wait", "play 1", "made 2", "wait", "play 2",
                                   "made 3", "wait", "play 3", "wait"])
 
@@ -993,6 +1012,71 @@ class TestSpeak(TempState):
                 self.assertRaises(models.ModelMissing) as caught:
             speak.voice_file("af_heart")
         self.assertIn("voice setup", str(caught.exception))
+
+    def test_robot_amount_flag_beats_environment_beats_full_and_bad_values_are_clear_errors(self) -> None:
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(speak.robot_amount(), 1.0)
+            self.assertEqual(speak.robot_amount(0.0), 0.0)  # a flag can turn it off
+        with mock.patch.dict(os.environ, {"VOICE_ROBOT": "0.25"}):
+            self.assertEqual(speak.robot_amount(), 0.25)
+            self.assertEqual(speak.robot_amount(1.0), 1.0)
+        for value in ("loud", "-0.1", "1.5", "nan"):
+            with mock.patch.dict(os.environ, {"VOICE_ROBOT": value}), self.assertRaises(SystemExit) as caught:
+                speak.robot_amount()
+            self.assertIn("from 0 to 1", str(caught.exception))
+
+    def test_the_robot_effect_mixes_in_a_ring_modulated_copy_without_a_break_between_sentences(self) -> None:
+        import numpy as np
+
+        def same_shape(a, b) -> None:  # equal up to loudness, which robotize matches to the input
+            self.assertGreater(np.corrcoef(a, b)[0, 1], 0.9999)
+
+        rate, voice = 24000, np.full(480, 0.1, dtype=np.float32)
+        np.testing.assert_allclose(speak.robotize(voice, rate, 0.0), voice)
+        carrier = np.sin(2 * np.pi * speak.ROBOT_HZ * np.arange(480) / rate)
+        same_shape(speak.robotize(voice, rate, 1.0), carrier)
+        same_shape(speak.robotize(voice, rate, 0.25), 0.75 + 0.25 * carrier)
+        # the next sentence continues the sine where the last one left off
+        same_shape(speak.robotize(voice[200:], rate, 1.0, 200), carrier[200:])
+        # a loud sentence is clipped rather than wrapped
+        self.assertLessEqual(float(np.abs(speak.robotize(np.ones(480), rate, 1.0)).max()), 1.0)
+        ramp = np.linspace(-0.5, 0.5, 480, dtype=np.float32)
+        loudness = np.sqrt(np.mean(ramp ** 2))
+        for style in speak.ROBOT_STYLES:
+            wet = speak.robotize(ramp, rate, 1.0, style=style)
+            self.assertEqual(wet.shape, ramp.shape, style)
+            self.assertFalse(np.allclose(wet, ramp), style)  # each style changes the sound
+            # and keeps the sentence as loud as it was
+            self.assertAlmostEqual(float(np.sqrt(np.mean(wet ** 2))), float(loudness), places=4, msg=style)
+        self.assertEqual(speak.robotize(np.zeros(480, dtype=np.float32), rate, 1.0).tolist(), [0.0] * 480)
+        crushed = speak.robotize(ramp, rate, 1.0, style="crush")
+        self.assertLessEqual(len(np.unique(crushed)), 17)  # 16 levels, plus zero
+        with self.assertRaises(ValueError):
+            speak.robotize(ramp, rate, 0.2, style="loud")
+        with self.assertRaises(ValueError):
+            speak.robotize(np.ones((10, 2)), rate, 0.2)
+
+    def test_robot_style_flag_beats_environment_beats_steel(self) -> None:
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(speak.robot_style(), "steel")
+        with mock.patch.dict(os.environ, {"VOICE_ROBOT_STYLE": "tin"}):
+            self.assertEqual(speak.robot_style(), "tin")
+            self.assertEqual(speak.robot_style("crush"), "crush")
+        with mock.patch.dict(os.environ, {"VOICE_ROBOT_STYLE": "loud"}), self.assertRaises(SystemExit) as caught:
+            speak.robot_style()
+        self.assertIn("ring, metal, tin, steel, silicon, crush", str(caught.exception))
+
+    def test_render_applies_the_robot_effect_across_sentences(self) -> None:
+        import numpy as np
+
+        model = SimpleNamespace(generate=lambda *a, **k: iter(
+            [SimpleNamespace(audio=np.ones(100, dtype=np.float32), sample_rate=24000)] * 2))
+        played: list = []
+        sd = SimpleNamespace(play=lambda audio, rate: played.append(audio), wait=lambda: None)
+        speak.render(model, "two sentences", "v", 1.0, "a", sd, robot=1.0, style="ring")
+        sentence = np.ones(100, dtype=np.float32)  # the second one picks the sine up at sample 100
+        np.testing.assert_allclose(np.concatenate(played), np.concatenate(
+            [speak.robotize(sentence, 24000, 1.0, 0, "ring"), speak.robotize(sentence, 24000, 1.0, 100, "ring")]))
 
     def test_a_speed_setting_out_of_range_is_a_clear_error(self) -> None:
         for value in ("0", "9", "nan"):
@@ -1146,15 +1230,19 @@ class TestCli(unittest.TestCase):
                 mock.patch("sys.stdin", io.StringIO("from stdin\n")):
             self.assertEqual(cli.main(["speak"]), 0)
         run.assert_called_once_with("from stdin\n", stop=False, force=False, voice=None, speed=None,
-                                    warm=False, release=False)
+                                    warm=False, release=False, robot=None, style=None)
 
     def test_configured_flags_and_text_on_stdin_reach_the_speaker(self) -> None:
         # the Claude Code hook runs the configured command, flags included, and writes the text to stdin
         with mock.patch("voice.speak.run", return_value=0) as run, \
                 mock.patch("sys.stdin", io.StringIO("the reply")):
-            self.assertEqual(cli.main(["speak", "--voice", "bf_emma", "--speed", "1.1"]), 0)
+            self.assertEqual(cli.main(["speak", "--voice", "bf_emma", "--speed", "1.1", "--robot", "0.25",
+                                       "--robot-style", "tin"]), 0)
         run.assert_called_once_with("the reply", stop=False, force=False, voice="bf_emma", speed=1.1,
-                                    warm=False, release=False)
+                                    warm=False, release=False, robot=0.25, style="tin")
+        with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+            cli.main(["speak", "--robot", "2", "hi"])
+        self.assertIn("2 is not between 0 and 1", err.getvalue())
 
     def test_chat_passes_options_it_does_not_know_to_claude_and_no_other_command_does(self) -> None:
         with mock.patch("voice.chat.run", return_value=0) as run, mock.patch("voice.chat.leave") as leave:

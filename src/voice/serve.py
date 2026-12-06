@@ -55,10 +55,12 @@ class Speaker:
         for _ in self.model.generate(WARM_TEXT, voice=speak.voice_file(voice), speed=speed, lang_code=lang):
             pass
 
-    def say(self, conn: Any, text: str, voice_path: str, speed: float, lang: str) -> None:
+    def say(self, conn: Any, text: str, voice_path: str, speed: float, lang: str, robot: float = 0.0,
+            style: str = "ring") -> None:
         self.stop()
         cancel = threading.Event()
-        worker = threading.Thread(target=self._play, args=(conn, text, voice_path, speed, lang, cancel), daemon=True)
+        worker = threading.Thread(target=self._play, daemon=True,
+                                  args=(conn, text, voice_path, speed, lang, cancel, robot, style))
         self.current = (worker, cancel)
         worker.start()
 
@@ -76,16 +78,17 @@ class Speaker:
         worker.join()
         self.current = None
 
-    def _play(self, conn: Any, text: str, voice_path: str, speed: float, lang: str, cancel: threading.Event) -> None:
+    def _play(self, conn: Any, text: str, voice_path: str, speed: float, lang: str, cancel: threading.Event,
+              robot: float = 0.0, style: str = "ring") -> None:
         try:
             try:
-                speak.render(self.model, text, voice_path, speed, lang, self.audio, cancel, self.guard)
+                speak.render(self.model, text, voice_path, speed, lang, self.audio, cancel, self.guard, robot, style)
             except self.audio.PortAudioError:
                 # PortAudio keeps the device list it found at startup, so once the output changes
                 # (headphones in or out) every stream fails. Start it again and retry once.
                 self.audio._terminate()
                 self.audio._initialize()
-                speak.render(self.model, text, voice_path, speed, lang, self.audio, cancel, self.guard)
+                speak.render(self.model, text, voice_path, speed, lang, self.audio, cancel, self.guard, robot, style)
         except Exception as exc:  # the log gets the type and stack, never the text
             traceback.print_tb(exc.__traceback__)
             print(type(exc).__name__, file=sys.stderr)
@@ -123,12 +126,19 @@ def handle(speaker: Speaker, conn: Any, message: Any) -> bool:
                 and math.isfinite(speed) and low <= speed <= high):
             answer(conn, "error: a say request needs text, a voice and a speed")
             return True
+        # absent from older clients, which play with no effect; a present value must be a real one,
+        # so the server never falls back to its own environment for a client's request
+        robot, style = message.get("robot", 0.0), message.get("robot_style", "ring")
+        if isinstance(robot, bool) or not isinstance(robot, int | float) or not (isinstance(style, str) and style):
+            answer(conn, "error: robot must be a number and robot_style a style name")
+            return True
         try:
             path = speak.voice_file(voice)
+            robot, style = speak.robot_amount(robot), speak.robot_style(style)
         except (SystemExit, models.ModelMissing) as exc:
             answer(conn, f"error: {exc}")
             return True
-        speaker.say(conn, text, path, float(speed), speak.language(voice))
+        speaker.say(conn, text, path, float(speed), speak.language(voice), robot, style)
     else:
         answer(conn, "error: unknown request")
     return True
@@ -176,7 +186,8 @@ def serve_forever(sock: socket.socket, speaker: Speaker) -> None:
                 return
             conn.settimeout(5)  # for the request; a say then waits as long as playback takes
             try:
-                message = json.loads(read_line(conn))
+                # every number as a float, so an integer too big for one is inf and fails the range checks
+                message = json.loads(read_line(conn), parse_int=float)
             except (OSError, ValueError):
                 answer(conn, "error: unreadable request")
                 continue
@@ -244,13 +255,14 @@ def ready(wait: float = STARTUP_WAIT) -> bool:
     return True
 
 
-def say(text: str, voice: str, speed: float) -> str | None:
+def say(text: str, voice: str, speed: float, robot: float = 0.0, style: str = "ring") -> str | None:
     """Speak through the server and wait until playback ends. None when no server is there, so
     the caller plays it itself. A Control-C stops the playback too."""
     if not ready():
         return None
     try:
-        return request({"op": "say", "text": text, "voice": voice, "speed": speed}, timeout=None)
+        return request({"op": "say", "text": text, "voice": voice, "speed": speed,
+                        "robot": robot, "robot_style": style}, timeout=None)
     except KeyboardInterrupt:
         request({"op": "stop"})
         raise
