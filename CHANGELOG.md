@@ -20,6 +20,10 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 - The resident speaker answers a request holding a number too big for a float with an error, instead of stopping.
 
+### Dependencies
+
+- `filelock` 4.2.4 to 4.3.3, which fixes the security advisories published against 4.2.4. Tested by CI and a live `voice speak` (the model loader takes its cache locks through it).
+
 ## [0.2.1] - 2026-12-01
 
 ### Changed
