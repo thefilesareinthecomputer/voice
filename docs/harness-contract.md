@@ -69,6 +69,9 @@ When the model will report back on its own, such as while background agents run,
 The session speaks that line too, but keeps the microphone closed until the next reply, until the user presses Control+Q, or for at most 15 minutes.
 This helps only a harness that starts a turn on its own when background work ends and then sends its `reply`.
 While `on` is false, add nothing, and the harness behaves as usual.
+A harness that cannot drop context per turn, such as one that relies on a prompt cache, may instead add the instruction once and keep it while `on` stays true.
+It then adds it again when the instruction text changes, and adds a short note that voice chat is off when `on` turns false.
+Either way, it sends `prompt` on every turn and acts on that turn's answer.
 
 Send `text` exactly as submitted.
 The session uses it to tell when a message it typed has arrived.
