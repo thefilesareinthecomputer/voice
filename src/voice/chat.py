@@ -49,7 +49,7 @@ from typing import Any, NoReturn
 from voice import harness, listen, models, serve, speak, state
 
 LOG = state.STATE / "chat.log"
-SILENCE = 3.0          # seconds of quiet that end your turn, unless --silence says otherwise
+SILENCE = 4.0          # seconds of quiet that end your turn, unless --silence says otherwise
 PATIENCE = 30.0        # seconds with no speech before the loop turns itself off
 MAX_TURN = 600.0       # the longest single turn, in seconds
 SUBMIT_DELAY = 0.15    # between the pasted text and Enter, so Claude Code reads Enter as a submit
@@ -404,6 +404,7 @@ class Devices:
                                           patience=left, base=base, on_speech=on_speech)
                     if stopped.is_set():
                         return
+                    self.note(listen.describe(audio, base))
                     if listen.heard(audio, base) and model is not None:
                         text = listen.transcribe_with(model.result(), audio)
                     if text.strip() or model is None or time.monotonic() - started >= PATIENCE:

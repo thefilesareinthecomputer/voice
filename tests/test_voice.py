@@ -302,6 +302,26 @@ class TestEndOfSpeech(unittest.TestCase):
         levels = [self.loud] * 10 + [self.quiet] * 5
         self.assertFalse(listen.end_of_speech(levels, silence=1.5))
 
+    def test_soft_speech_under_the_level_does_not_count_as_the_pause(self) -> None:
+        soft = listen.SPEECH_LEVEL * 0.8  # a trailing syllable: under the level, over HOLD of it
+        levels = [self.quiet] * 10 + [self.loud] * 10 + [soft] * 20
+        self.assertFalse(listen.end_of_speech(levels, silence=1.5))
+        self.assertTrue(listen.end_of_speech(levels + [self.quiet] * 15, silence=1.5))
+
+    def test_a_room_whose_noise_rises_and_falls_still_ends_the_turn(self) -> None:
+        room = [0.004, 0.006, 0.008, 0.01] * 8  # a TV or voices: up to 2.5 times the floor
+        levels = room + [self.loud] * 50 + room
+        threshold = listen.speech_level(levels, listen.SPEECH_LEVEL)
+        self.assertTrue(listen.end_of_speech(levels, silence=3.0, threshold=threshold))
+
+    def test_describe_reports_levels_and_never_fails_on_an_empty_take(self) -> None:
+        audio = np.concatenate([np.full(1600, 0.001, "float32"), np.full(1600, 0.1, "float32")] * 5)
+        line = listen.describe(audio, 0.01)
+        self.assertTrue(line.startswith("take: 1.0 s, speech level 0.0100"), line)
+        self.assertIn("quiet under 0.0050", line)
+        self.assertIn("loudest 0.1000", line)
+        self.assertEqual(listen.describe(np.zeros(0, "float32"), 0.01), "take: empty")
+
 
 class TestSpeechLevel(TempState):
     def test_the_base_level_scales_with_the_output_volume_within_limits(self) -> None:
@@ -337,7 +357,8 @@ class TestSpeechLevel(TempState):
         levels = [0.02] * 10 + [0.2] * 10 + [0.02] * 15
         threshold = listen.speech_level(levels, listen.SPEECH_LEVEL)
         self.assertTrue(listen.end_of_speech(levels, 1.5, threshold))
-        self.assertFalse(listen.end_of_speech(levels, 1.5))  # the fixed level would never hear the pause
+        room = [0.02] * 30
+        self.assertFalse(listen.end_of_speech(room, 1.5, listen.speech_level(room, listen.SPEECH_LEVEL)))  # no speech
 
 
 class TestOutputVolume(unittest.TestCase):
@@ -1247,7 +1268,7 @@ class TestCli(unittest.TestCase):
     def test_chat_passes_options_it_does_not_know_to_claude_and_no_other_command_does(self) -> None:
         with mock.patch("voice.chat.run", return_value=0) as run, mock.patch("voice.chat.leave") as leave:
             cli.main(["chat", "--model", "haiku", "--force"])
-        run.assert_called_once_with(["--model", "haiku"], force=True, silence=3.0, name="claude")
+        run.assert_called_once_with(["--model", "haiku"], force=True, silence=4.0, name="claude")
         leave.assert_called_once_with(0)
         with mock.patch("voice.chat.run", return_value=0) as run, mock.patch("voice.chat.leave"):
             cli.main(["chat", "--silence", "5", "--continue"])
@@ -1282,7 +1303,7 @@ class TestCli(unittest.TestCase):
             with self.subTest(argv=argv), mock.patch("voice.chat.run", return_value=0) as run, \
                     mock.patch("voice.chat.leave"):
                 cli.main(argv)
-            run.assert_called_once_with(passed, force=False, silence=3.0, name=name)
+            run.assert_called_once_with(passed, force=False, silence=4.0, name=name)
         for argv in (["chat", "--codex", "--pi"], ["chat", "--toggle", "--codex"], ["chat", "--harness="]):
             with self.subTest(argv=argv), contextlib.redirect_stderr(io.StringIO()) as err, \
                     self.assertRaises(SystemExit) as raised, mock.patch("voice.chat.run") as run:

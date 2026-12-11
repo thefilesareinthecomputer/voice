@@ -78,7 +78,7 @@ In any project folder, run:
 voice chat
 ```
 
-Talk after the tick. Pause for three seconds when you're done. The agent does the work, reads you a short summary, and then listens again.
+Talk after the tick. Pause for four seconds when you're done. The agent does the work, reads you a short summary, and then listens again.
 
 - **Continue a conversation.** `voice chat --continue` reopens the last conversation in this folder. To move a Claude Code session you have open into voice, quit it, then run this.
 - **Type any time.** Any key stops the speech or the listening, and goes to the agent as usual. The mouse doesn't stop anything.
@@ -207,7 +207,7 @@ The level is saved for that microphone only, from the quietest spot that passed.
 
 - **`command not found: voice`.** Run `uv tool update-shell`, then open a new terminal window.
 - **Nothing is heard, or "No sound reached the microphone."** The app that runs `voice` has no microphone access. That's your terminal, or Shortcuts for the keyboard shortcut. Turn it on in **System Settings > Privacy & Security > Microphone**.
-- **Your turn ends too early, never ends, or misses quiet words.** Run `voice calibrate`. It rates how well the microphone hears you and suggests a fix.
+- **Your turn ends too early, never ends, or misses quiet words.** Run `voice calibrate`. It rates how well the microphone hears you and suggests a fix. In voice chat, `chat.log` in `~/.local/state/claude-voice/` has a `take:` line per turn with its length, the level speech had to pass, the level under which it counts as a pause, and the room's noise floor. For a longer pause, start it with `--silence 6`.
 - **No sound plays.** Run `voice speak "hello"`. If that's silent too, check your Mac's sound output.
 - **The key combination only beeps, and no microphone dot shows.** The shortcut has no key combination on this Mac, so macOS beeps at an unknown key. A shortcut that syncs from another Mac can arrive without one. Open it in Shortcuts, then add it under **Add Keyboard Shortcut**.
 - **The shortcut does nothing, or you hear the error sound.** A notification says why. "model missing" means you need to run `voice setup`. "Not enough free memory" names the process using the most memory, often a local LLM. Unload it or quit it, or run `voice shrink`, then press again.

@@ -119,7 +119,7 @@ def main(argv: list[str] | None = None) -> int:
                             "in the voice repository")
     chat.add_argument("--force", action="store_true", help="load even when free memory looks too low")
     chat.add_argument("--silence", type=number(0.2, 30),
-                      help="seconds of quiet that end your turn (default 3)")
+                      help="seconds of quiet that end your turn (default 4)")
     chat.add_argument("--toggle", action="store_true",
                       help="turn the loop of the running voice chat off or on; for a global keyboard shortcut")
     # run by the agent's hooks (Claude Code, Codex, Copilot), not by hand
