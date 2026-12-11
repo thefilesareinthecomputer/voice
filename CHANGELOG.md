@@ -4,6 +4,19 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- `voice chat` no longer opens the microphone when the agent says it is still working and will report back, such as while background agents run. The voice chat note asks the agent to end such a reply with `<speak wait>`; that line is read aloud and the microphone stays closed until the next reply. Control+Q opens it sooner, and after 15 minutes with no report it opens on its own. This needs a harness that starts a turn on its own when background work ends, as Claude Code does.
+
+### Changed
+
+- `voice chat` waits four seconds of quiet before ending your turn, up from three. `--silence` still sets it.
+- `voice chat` writes one `take:` line per turn to `chat.log` with the take's length and levels (never what was said), so the speech level can be tuned from real numbers.
+
+### Fixed
+
+- Turns no longer end while you're still talking softly. In a quiet room, once speech starts, a pause has to drop under half the speech level, so quiet words, trailing syllables and breaths mid-sentence no longer count as the silence that ends the turn. The pause line never drops under three times the room's noise floor, so in a room with a TV or voices the turn still ends as before.
+
 ## [0.3.0] - 2026-12-05
 
 ### Added

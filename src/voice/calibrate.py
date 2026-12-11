@@ -53,8 +53,7 @@ def rms(blocks: np.ndarray) -> np.ndarray:
 
 def frame_levels(audio: np.ndarray) -> list[float]:
     """The RMS of each FRAME-long block of `audio`, as record() measures it."""
-    blocks = windows(audio, listen.FRAME)
-    return [float(x) for x in rms(blocks)] if len(blocks) else []
+    return listen.levels_of(audio)
 
 
 def room_noise(levels: list[float]) -> float:

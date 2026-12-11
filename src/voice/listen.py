@@ -34,6 +34,7 @@ SPEECH_LEVEL = 0.01    # RMS above which a frame counts as speech, at REFERENCE_
 REFERENCE_VOLUME = 50  # output volume (0 to 100) at which SPEECH_LEVEL applies as is
 NOISE_MARGIN = 3.0     # speech is at least this many times the room's noise floor, about 10 dB
 NOISE_FRAMES = 5       # level readings needed before the noise floor counts
+HOLD = 0.5             # once speech starts, a frame is quiet only under this share of the speech level
 CUE_SECONDS = 0.6      # the start sound lasts 0.56 s; afplay itself stays up about a second longer
 CHUNK_SECONDS = 60.0   # long recordings are transcribed in chunks of this length
 PRESSURE_WAIT = 60.0   # seconds a finished take waits for free memory to cover the model
@@ -128,11 +129,19 @@ def speech_level(levels: list[float], base: float) -> float:
 
 
 def end_of_speech(levels: list[float], silence: float, threshold: float = SPEECH_LEVEL) -> bool:
-    """True once speech has started and the last `silence` seconds were all quiet."""
+    """True once speech has started (a frame above `threshold`) and the last `silence` seconds
+    were all quiet. In a quiet room, quiet means under HOLD times `threshold`: soft words,
+    trailing syllables and a breath mid-sentence fall between the two, and counting them as
+    quiet ended turns while the user was still talking. The line never drops under NOISE_MARGIN
+    times the room's noise floor (see speech_level), so a room whose noise rises and falls, such
+    as a TV or voices, still reads as quiet and the turn still ends."""
+    import numpy as np
+
     quiet = int(round(silence / FRAME))
     if quiet < 1 or len(levels) <= quiet or not any(lvl > threshold for lvl in levels):
         return False
-    return all(lvl <= threshold for lvl in levels[-quiet:])
+    pause = max(threshold * HOLD, float(np.percentile(levels, 10)) * NOISE_MARGIN)
+    return all(lvl <= pause for lvl in levels[-quiet:])
 
 
 def record(max_seconds: float, silence: float | None, stop: Callable[[], bool] | None = None,
@@ -188,6 +197,30 @@ def record(max_seconds: float, silence: float | None, stop: Callable[[], bool] |
             if patience is not None and not spoke and len(levels) * FRAME >= patience:
                 break
     return np.concatenate(frames) if frames else np.zeros(0, dtype="float32")
+
+
+def levels_of(audio: np.ndarray) -> list[float]:
+    """The RMS of each whole FRAME of `audio`, as `record` measured them. einsum sums the squares
+    without a squared copy of the take, which for a ten-minute turn would be about 38 MB."""
+    import numpy as np
+
+    block = int(RATE * FRAME)
+    whole = audio[: audio.size // block * block].reshape(-1, block)
+    return [float(x) for x in np.sqrt(np.einsum("ij,ij->i", whole, whole) / block)]
+
+
+def describe(audio: np.ndarray, base: float) -> str:
+    """One line of numbers about a take for the log, to tune the speech level from: its length,
+    the level speech had to pass, the room's noise floor and the loudest frame. Nothing said."""
+    import numpy as np
+
+    levels = levels_of(audio)
+    if not levels:
+        return "take: empty"
+    level, room = speech_level(levels, base), float(np.percentile(levels, 10))
+    return (f"take: {len(levels) * FRAME:.1f} s, speech level {level:.4f} (base {base:.4f}, "
+            f"quiet under {max(level * HOLD, room * NOISE_MARGIN):.4f}), room {room:.4f}, "
+            f"loudest {float(np.max(levels)):.4f}")
 
 
 def peak(audio: np.ndarray) -> float:
