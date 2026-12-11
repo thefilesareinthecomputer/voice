@@ -994,7 +994,10 @@ class TestSpeak(TempState):
                 yield SimpleNamespace(audio=n, sample_rate=24000)
 
         model = SimpleNamespace(generate=generate)
-        sd = SimpleNamespace(play=lambda audio, rate: events.append(f"play {audio}"),
+        # the larger output buffer: at sounddevice's 34 ms default, making the next sentence
+        # while one plays starved the audio callback and speech came out warped and slow
+        sd = SimpleNamespace(play=lambda audio, rate, latency: events.append(f"play {audio}")
+                             if latency == speak.PLAY_LATENCY else events.append(f"latency {latency}"),
                              wait=lambda: events.append("wait"))
 
         @contextlib.contextmanager
@@ -1093,7 +1096,7 @@ class TestSpeak(TempState):
         model = SimpleNamespace(generate=lambda *a, **k: iter(
             [SimpleNamespace(audio=np.ones(100, dtype=np.float32), sample_rate=24000)] * 2))
         played: list = []
-        sd = SimpleNamespace(play=lambda audio, rate: played.append(audio), wait=lambda: None)
+        sd = SimpleNamespace(play=lambda audio, rate, latency: played.append(audio), wait=lambda: None)
         speak.render(model, "two sentences", "v", 1.0, "a", sd, robot=1.0, style="ring")
         sentence = np.ones(100, dtype=np.float32)  # the second one picks the sine up at sample 100
         np.testing.assert_allclose(np.concatenate(played), np.concatenate(

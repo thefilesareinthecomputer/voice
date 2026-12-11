@@ -28,7 +28,7 @@ class FakeAudio:
         self.lost_device = False  # every play fails until PortAudio starts again
         self.restarts = 0
 
-    def play(self, data, rate) -> None:
+    def play(self, data, rate, latency=None) -> None:
         if self.lost_device:
             raise self.PortAudioError("Error starting stream")
         self.played.append(data)
