@@ -51,6 +51,7 @@ from voice import harness, listen, models, serve, speak, state
 LOG = state.STATE / "chat.log"
 SILENCE = 4.0          # seconds of quiet that end your turn, unless --silence says otherwise
 PATIENCE = 30.0        # seconds with no speech before the loop turns itself off
+WAIT_LIMIT = 900.0     # after a <speak wait> reply with no report since, the microphone opens anyway
 MAX_TURN = 600.0       # the longest single turn, in seconds
 SUBMIT_DELAY = 0.15    # between the pasted text and Enter, so Claude Code reads Enter as a submit
 TOGGLE_KEYS = (b"\x11", b"\x1b[113;5u")  # Control+Q, plain and in the kitty keyboard protocol
@@ -85,11 +86,14 @@ INSTRUCTION = (
     "End this reply with one line <speak>...</speak>: one "
     "to three plain spoken sentences saying what you did or found and what you need from the "
     "user next. If you need a decision, ask for it there. No file paths, code, commands, URLs "
-    "or symbols in it; say them in words or say they are on screen."
+    "or symbols in it; say them in words or say they are on screen. If you are not done and "
+    "will report back on your own, such as while background agents or tasks still run, open "
+    "the line with <speak wait> instead: the user is not asked to talk until your next reply."
 )
 
-# The last <speak> line, and only when nothing but whitespace follows it.
-SPEAK = re.compile(r"<speak>((?:(?!<speak>).)*?)</speak>\s*\Z", re.DOTALL | re.IGNORECASE)
+# The last <speak> or <speak wait> line, and only when nothing but whitespace follows it.
+SPEAK = re.compile(r"<speak(\s+wait)?>((?:(?!<speak(?:\s+wait)?>).)*?)</speak>\s*\Z",
+                   re.DOTALL | re.IGNORECASE)
 MARKS = re.compile(r"[*`#>]+|(?<!\w)_+|_+(?!\w)")
 CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 MAX_SPOKEN = 400
@@ -100,7 +104,14 @@ def spoken(text: str) -> str:
     found = SPEAK.search(text)
     if not found:
         return ""
-    return " ".join(CONTROL.sub(" ", MARKS.sub("", found.group(1))).split())[:MAX_SPOKEN]
+    return " ".join(CONTROL.sub(" ", MARKS.sub("", found.group(2))).split())[:MAX_SPOKEN]
+
+
+def waits(text: str) -> bool:
+    """Whether the reply ends with a <speak wait> line: the agent will report back on its own,
+    so the microphone stays closed until its next reply."""
+    found = SPEAK.search(text)
+    return bool(found and found.group(1))
 
 
 def off_phrase(text: str) -> bool:
@@ -122,6 +133,7 @@ class Session:
         self.pending: str | None = None  # a reply that came in while a summary played or the user talked
         self.held: str | None = None     # what was said while Claude was mid-turn, not yet typed
         self.sent: str | None = None     # the message typed last, until Claude Code reports that prompt
+        self.waiting = False    # the last reply said the agent will report back: keep the microphone closed
 
     def start(self) -> None:
         if self.fx.load():
@@ -182,6 +194,8 @@ class Session:
                 pending, self.pending = self.pending, None
                 if self.on and pending is not None:
                     self._reply(pending)
+                elif self.on and not self.busy and self.waiting:
+                    self._wait()
                 elif self.on and not self.busy:
                     self._listen()
         elif kind == "talking" and event[1] == self.generation and self.phase == "listening":
@@ -193,6 +207,9 @@ class Session:
             pass  # an interrupted turn ended with a message held: it has gone in
         elif kind == "resume" and event[1] == self.generation and self.on and not self.busy and self.phase == "idle":
             self._listen()
+        elif (kind == "waited" and event[1] == self.generation and self.on and self.waiting
+              and not self.busy and self.phase == "idle"):
+            self._listen()  # no report came: listen, so PATIENCE can turn the loop off and free the model
 
     def keys(self, data: bytes) -> bytes:
         """Keyboard input: returns what goes on to Claude. Control+Q toggles the loop and is kept
@@ -219,7 +236,8 @@ class Session:
 
     def toggle(self) -> None:
         """Control+Q, or the global shortcut. While the loop speaks or listens it turns the loop off.
-        While the loop is on but waiting, as it is after an interruption, it starts listening: a
+        While the loop is on but idle, as it is after an interruption or a <speak wait> reply, it
+        starts listening: a
         press that turned the loop off there would only look like nothing happened."""
         if self.on and self.phase != "idle":
             self._turn_off("Control+Q or the shortcut")
@@ -234,10 +252,18 @@ class Session:
 
     def _reply(self, text: str) -> None:
         line = spoken(text)
+        self.waiting = waits(text)
         if line:
             self._say(line)
+        elif self.waiting:
+            self._wait()
         else:
             self._listen()
+
+    def _wait(self) -> None:
+        """The agent said it will report back: the microphone stays closed until its next reply,
+        Control+Q, or WAIT_LIMIT, whichever comes first."""
+        self.fx.later(WAIT_LIMIT, ("waited", self.generation))
 
     def _say(self, line: str) -> None:
         self.generation += 1
@@ -245,6 +271,7 @@ class Session:
         self.fx.say(line, self.generation)
 
     def _listen(self) -> None:
+        self.waiting = False  # Control+Q, a key or the next reply opened it: the wait is over
         self.generation += 1
         self.phase = "listening"
         self.talking = False

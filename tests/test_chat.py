@@ -69,6 +69,49 @@ class TestSession(TempState):
         self.session.handle(("spoken", say[2]))
         self.assertEqual(self.fx.names()[-1], "listen")
 
+    def test_a_wait_reply_is_spoken_and_the_microphone_stays_closed_until_the_next_reply(self) -> None:
+        self.asked()
+        self.session.handle(("reply", "Agents running.\n<speak wait>I'll report back when they finish.</speak>"))
+        say = [c for c in self.fx.calls if c[0] == "say"][-1]
+        self.assertEqual(say[1], "I'll report back when they finish.")
+        self.session.handle(("spoken", say[2]))
+        self.assertNotIn("listen", self.fx.names())
+        self.assertEqual(self.session.phase, "idle")
+        self.session.handle(("prompt",))  # the agents finishing start a turn
+        self.session.handle(("reply", "<speak>All three passed.</speak>"))
+        say = [c for c in self.fx.calls if c[0] == "say"][-1]
+        self.session.handle(("spoken", say[2]))
+        self.assertEqual(self.fx.names()[-1], "listen")
+
+    def test_control_q_during_a_wait_opens_the_microphone(self) -> None:
+        self.asked()
+        self.session.handle(("reply", "<speak wait></speak>"))
+        self.assertNotIn("listen", self.fx.names())
+        self.session.toggle()
+        self.assertEqual(self.fx.names()[-2:], ["cue", "listen"])
+        self.assertFalse(self.session.waiting)
+
+    def test_a_wait_with_no_report_opens_the_microphone_after_the_limit(self) -> None:
+        """So the patience turn-off can still free the speech model if the report never comes."""
+        self.asked()
+        self.session.handle(("reply", "<speak wait>Working.</speak>"))
+        self.session.handle(("spoken", self.session.generation))
+        later = [c for c in self.fx.calls if c[0] == "later"][-1]
+        self.assertEqual(later[1], chat.WAIT_LIMIT)
+        self.session.handle(later[2])
+        self.assertEqual(self.fx.names()[-1], "listen")
+
+    def test_a_wait_limit_that_fires_after_the_report_does_nothing(self) -> None:
+        self.asked()
+        self.session.handle(("reply", "<speak wait>Working.</speak>"))
+        self.session.handle(("spoken", self.session.generation))
+        stale = [c for c in self.fx.calls if c[0] == "later"][-1][2]
+        self.session.handle(("prompt",))
+        self.session.handle(("reply", "<speak>Done.</speak>"))  # speaking the report
+        calls = len(self.fx.calls)
+        self.session.handle(stale)
+        self.assertEqual(len(self.fx.calls), calls)
+
     def test_a_reply_without_a_summary_goes_straight_to_listening(self) -> None:
         self.asked()
         self.session.handle(("reply", "No summary here."))
@@ -388,6 +431,16 @@ class TestSummary(TempState):
         self.assertEqual(chat.spoken("text\n<speak>All **done**, see `x_y`.</speak>\n"), "All done, see x_y.")
         self.assertEqual(chat.spoken("<speak>quoted</speak> then more text"), "")
         self.assertEqual(chat.spoken(""), "")
+
+    def test_a_wait_line_is_spoken_and_marked_and_a_plain_one_is_not_marked(self) -> None:
+        self.assertEqual(chat.spoken("x\n<speak wait>Still going.</speak>"), "Still going.")
+        self.assertTrue(chat.waits("x\n<SPEAK  Wait>Still going.</speak>\n"))
+        self.assertFalse(chat.waits("<speak>Done.</speak>"))
+        self.assertFalse(chat.waits("<speak wait>quoted</speak> then more text"))
+        self.assertEqual(chat.spoken("<speak wait>a <speak>b</speak>"), "b")  # the last line counts
+        self.assertFalse(chat.waits("<speak wait>a <speak>b</speak>"))
+        self.assertEqual(chat.spoken("<speakwait>no</speak>"), "")  # not a tag this reads
+        self.assertEqual(chat.spoken("<speak>a <speak foo> b</speak>"), "a <speak foo b")  # as before
 
     def test_off_phrases(self) -> None:
         for text in ("Voice chat off.", "stop listening!", "  STOP LISTENING "):

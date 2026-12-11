@@ -65,6 +65,9 @@ or `{"on": false}`.
 
 While `on` is true, add `instruction` to the model's context for this turn only.
 It asks the model to end its reply with one `<speak>...</speak>` line.
+When the model will report back on its own, such as while background agents run, it opens the line with `<speak wait>` instead.
+The session speaks that line too, but keeps the microphone closed until the next reply, until the user presses Control+Q, or for at most 15 minutes.
+This helps only a harness that starts a turn on its own when background work ends and then sends its `reply`.
 While `on` is false, add nothing, and the harness behaves as usual.
 
 Send `text` exactly as submitted.

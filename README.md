@@ -90,7 +90,7 @@ Talk after the tick. Pause for four seconds when you're done. The agent does the
 
 `--silence 5` waits five seconds before ending your turn. Any other option goes to `claude`, or to the agent you picked below, such as `--model` or `--resume`. To send an option `voice` also has, such as `--force`, put it after `--`: `voice chat -- --force`.
 
-**How it works.** `voice chat` starts Claude Code itself, so you install nothing in Claude Code and nothing in `~/.claude` changes. While the loop is on, each message you send includes a short note. It asks Claude to end its reply with one `<speak>...</speak>` line, and only that line is read aloud. While the loop is off, Claude Code works as usual. While the loop is on, voice chat uses about 2.2 GB of memory.
+**How it works.** `voice chat` starts Claude Code itself, so you install nothing in Claude Code and nothing in `~/.claude` changes. While the loop is on, each message you send includes a short note. It asks Claude to end its reply with one `<speak>...</speak>` line, and only that line is read aloud. When Claude is still working and will report back on its own, such as while background agents run, the line opens with `<speak wait>`: it is read aloud, and the microphone stays closed until the next reply. Control+Q opens it sooner, and after 15 minutes with no report it opens on its own. While the loop is off, Claude Code works as usual. While the loop is on, voice chat uses about 2.2 GB of memory.
 
 ### Other agents
 
