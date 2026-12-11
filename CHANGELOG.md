@@ -15,6 +15,7 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ### Fixed
 
+- Speech no longer comes out warped and slow when the computer is busy. The speaker makes the next part of a reply while the current part plays, and with a 34 ms output buffer that work could keep the audio from being refilled in time. The buffer is now 0.15 s, which adds about a tenth of a second before a reply starts.
 - Turns no longer end while you're still talking softly. In a quiet room, once speech starts, a pause has to drop under half the speech level, so quiet words, trailing syllables and breaths mid-sentence no longer count as the silence that ends the turn. The pause line never drops under three times the room's noise floor, so in a room with a TV or voices the turn still ends as before.
 
 ## [0.3.0] - 2026-12-05

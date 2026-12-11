@@ -26,6 +26,11 @@ MAX_BLEND = 16  # names in one blend; Kokoro loads and averages each
 ROBOT_HZ = 50.0   # the ring style's modulation frequency
 METAL_HZ = 160.0  # the metal style's
 ROBOT_STYLES = ("ring", "metal", "tin", "steel", "silicon", "crush")  # see `robotize`
+# Output buffer, in seconds. sounddevice refills it from a Python callback that needs the GIL,
+# and the next sentence is made in the same process while one plays, so at the 34 ms default
+# the callback missed CoreAudio's deadline about 6 times a second (warped, slowed speech, worse
+# under load). At 0.15 s coreaudiod logged no overloads with a 9B Ollama model and all cores busy.
+PLAY_LATENCY = 0.15
 # The out-of-the-box sound: a sci-fi comms voice, so listeners remember they are hearing a machine.
 DEFAULT_VOICE, DEFAULT_ROBOT, DEFAULT_ROBOT_STYLE = "af_river", 1.0, "steel"
 
@@ -209,7 +214,7 @@ def render(model: Any, text: str, voice_path: str, speed: float, lang: str, audi
         with guard or contextlib.nullcontext():
             if cancel is not None and cancel.is_set():
                 return
-            audio.play(sound, rate)
+            audio.play(sound, rate, latency=PLAY_LATENCY)
     audio.wait()
 
 
