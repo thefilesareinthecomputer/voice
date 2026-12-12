@@ -4,6 +4,8 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-12
+
 ### Added
 
 - `voice chat` no longer opens the microphone when the agent says it is still working and will report back, such as while background agents run. The voice chat note asks the agent to end such a reply with `<speak wait>`; that line is read aloud and the microphone stays closed until the next reply. Control+Q opens it sooner, and after 15 minutes with no report it opens on its own. This needs a harness that starts a turn on its own when background work ends, as Claude Code does.
@@ -128,7 +130,8 @@ All notable changes to this project are listed here. The format follows [Keep a 
 - `voice setup` downloads the default models once; every other command runs offline.
 - Each command loads one model in its own process and releases it before exiting, and refuses to load under critical memory pressure unless `--force` is given.
 
-[Unreleased]: https://github.com/thefilesareinthecomputer/voice/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/thefilesareinthecomputer/voice/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/thefilesareinthecomputer/voice/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/thefilesareinthecomputer/voice/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/thefilesareinthecomputer/voice/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/thefilesareinthecomputer/voice/compare/v0.1.0...v0.2.0
