@@ -32,7 +32,7 @@ ROBOT_STYLES = ("ring", "metal", "tin", "steel", "silicon", "crush")  # see `rob
 # under load). At 0.15 s coreaudiod logged no overloads with a 9B Ollama model and all cores busy.
 PLAY_LATENCY = 0.15
 # The out-of-the-box sound: a sci-fi comms voice, so listeners remember they are hearing a machine.
-DEFAULT_VOICE, DEFAULT_ROBOT, DEFAULT_ROBOT_STYLE = "af_river", 1.0, "steel"
+DEFAULT_VOICE, DEFAULT_ROBOT, DEFAULT_ROBOT_STYLE = "am_onyx", 1.0, "steel"
 
 
 def stop_previous() -> None:

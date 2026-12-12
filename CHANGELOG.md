@@ -4,6 +4,12 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-12
+
+### Changed
+
+- The default voice is now `am_onyx`, still with the `steel` robot effect at full strength. For the previous default, set `VOICE_NAME=river`.
+
 ## [0.4.0] - 2026-12-12
 
 ### Added
@@ -130,7 +136,8 @@ All notable changes to this project are listed here. The format follows [Keep a 
 - `voice setup` downloads the default models once; every other command runs offline.
 - Each command loads one model in its own process and releases it before exiting, and refuses to load under critical memory pressure unless `--force` is given.
 
-[Unreleased]: https://github.com/thefilesareinthecomputer/voice/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/thefilesareinthecomputer/voice/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/thefilesareinthecomputer/voice/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/thefilesareinthecomputer/voice/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/thefilesareinthecomputer/voice/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/thefilesareinthecomputer/voice/compare/v0.2.0...v0.2.1

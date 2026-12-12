@@ -83,7 +83,7 @@ uv export --format requirements-txt --no-hashes --no-dev --no-emit-project --all
 `main` holds releases only, and every merge into `main` is a release. GitHub enforces this for everyone, admins included:
 
 - `main` changes only through a pull request, merged with a merge commit.
-- The `test` and `audit` CI checks must pass first, and CodeQL must report no high or critical
+- The `test`, `audit` and `version` CI checks must pass first, and CodeQL must report no high or critical
   security alert and no error-level alert.
 - `main` can't be force-pushed or deleted. Neither can `develop`.
 
@@ -98,7 +98,7 @@ To release:
 2. In `CHANGELOG.md`, rename `[Unreleased]` to `[X.Y.Z] - YYYY-MM-DD`, and add an empty `[Unreleased]` above it.
 3. In the README, change the version in the GitHub install command and in "Installing by hand" to the new tag.
 4. Commit as `Release vX.Y.Z`, push `develop`, and open a pull request from `develop` to `main` titled `Release: vX.Y.Z <summary>`. Record the manual checks in it (see "Tested" above).
-5. Once CI passes, the maintainer merges it with a merge commit whose subject is the pull request's title, never squash or rebase.
+5. Once CI passes, the maintainer merges it. GitHub allows only a merge commit, and its subject is the pull request's title.
 6. After the tests pass on `main`, CI tags `vX.Y.Z` and publishes the GitHub release.
 7. Fast-forward `develop` to `main`, then set the next dev version:
 
