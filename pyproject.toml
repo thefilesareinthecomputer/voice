@@ -43,7 +43,8 @@ dev = [
 ]
 
 [build-system]
-requires = ["uv_build>=0.13.10,<0.14"]
+# Pinned exactly, so a release is built by the backend CI tested, not whatever PyPI has that day.
+requires = ["uv_build==0.13.13"]
 build-backend = "uv_build"
 
 [tool.uv]

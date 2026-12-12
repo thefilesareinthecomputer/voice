@@ -103,7 +103,7 @@ An update installs a newer release. From the `voice` folder you cloned, run:
 2. Restart what is already running, which keeps the old code until it restarts. Quit any `voice chat` and start it again; `voice chat --continue` picks the conversation back up. Run `voice speak --release` to stop the background speaker. `voice chat` and `voice speak --warm` start it again with the new code.
 
 - **Without a clone**, run the install command from [Install](#install) with the new tag and `--reinstall`, then `voice setup`.
-- **To roll back**, install an older release: `./install.sh v<version>`, or the GitHub command with that tag.
+- **To roll back**, install an older release: `./install.sh v<version>`, or the GitHub command with that tag. Releases before v0.4.0 have no `constraints.txt` to pin them, so these commands refuse them.
 - **`uv tool upgrade` does not update `voice`.** A tag never moves, so it reports nothing to upgrade.
 - **Always pass `-c`.** A reinstall without it silently drops every pin and picks the newest libraries.
 

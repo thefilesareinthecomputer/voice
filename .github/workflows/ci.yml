@@ -110,7 +110,7 @@ jobs:
           fi
 
   release:
-    needs: test
+    needs: [test, audit]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -128,6 +128,11 @@ jobs:
         id: decide
         run: |
           version="$(python3 .github/scripts/version_bump.py show pyproject.toml)"
+          case "$version" in
+            *.dev*)
+              echo "::error::main is at ${version}, a dev release, so this push is not a release. A release PR sets the final version: uv version --bump stable."
+              exit 1 ;;
+          esac
           tag="v${version}"
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
           if git rev-parse -q --verify "refs/tags/${tag}" > /dev/null; then
