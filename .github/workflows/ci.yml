@@ -109,13 +109,16 @@ jobs:
             exit 1
           fi
 
-  release:
+  # Two jobs, so the token that can write never meets checked-out code or a build: decide reads
+  # the version and checks the release builds with read-only permissions, and release only
+  # publishes decide's tag. The release has no files attached; installs come from the tag.
+  decide:
     needs: [test, audit]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: write
+    outputs:
+      tag: ${{ steps.decide.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -139,11 +142,20 @@ jobs:
             echo "::error::${tag} is already released, so this push to main is not a release. main changes only by a release PR from develop that raises the version (uv version --bump stable)."
             exit 1
           fi
-      - name: Build
+      - name: The release builds
         run: uv build
-      - name: Publish
+
+  release:
+    needs: decide
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Tag and release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ steps.decide.outputs.tag }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.decide.outputs.tag }}
           SHA: ${{ github.sha }}
-        run: gh release create "${TAG}" dist/* --target "${SHA}" --title "${TAG}" --generate-notes
+        run: gh release create "${TAG}" --repo "${REPO}" --target "${SHA}" --title "${TAG}" --generate-notes
