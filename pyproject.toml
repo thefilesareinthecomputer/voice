@@ -1,6 +1,6 @@
 [project]
 name = "voice"
-version = "0.3.0"
+version = "0.4.0"
 description = "Local text-to-speech and speech-to-text on Apple Silicon, one short-lived process per call"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
@@ -43,10 +43,14 @@ dev = [
 ]
 
 [build-system]
-requires = ["uv_build>=0.13.10,<0.14"]
+# Pinned exactly, so a release is built by the backend CI tested, not whatever PyPI has that day.
+requires = ["uv_build==0.13.13"]
 build-backend = "uv_build"
 
 [tool.uv]
+# The one uv this repo locks and builds with (CI pins 0.13.13 in setup-uv). A uv outside
+# this range refuses to write the lock, so the lock never changes format behind CI's back.
+required-version = ">=0.13.13,<0.14"
 # Kokoro's text step (misaki -> spacy) crashed with OverflowError in
 # Tokenizer._flush_specials on the newer spacy support libraries resolved
 # 2026-10-24. These are the versions of a known-working install.

@@ -22,12 +22,27 @@ from __future__ import annotations
 import argparse
 import math
 import os
+import platform
 import sys
 from importlib import metadata
 
 from voice import models
 
 MAX_TEXT = 100_000  # characters `speak` reads from stdin; more is an accident, not a reply
+UNSUPPORTED = 5  # exit code: this computer cannot run voice
+
+
+def unsupported_platform() -> str | None:
+    """Why this computer cannot run voice, or None when it can.
+
+    The models run on MLX, which needs Metal on Apple Silicon, and the memory checks call macOS's
+    own vm_stat and sysctl. An install from GitHub skips install.sh's check, and a package
+    installer cannot refuse by platform, so the refusal is here, before any command does work."""
+    machine = platform.machine()
+    if sys.platform == "darwin" and machine == "arm64":
+        return None
+    return (f"voice runs only on a Mac with Apple Silicon (MLX on Metal, vm_stat and sysctl); "
+            f"this computer is {sys.platform} on {machine or 'an unknown processor'}")
 
 
 def number(low: float, high: float):
@@ -132,6 +147,11 @@ def main(argv: list[str] | None = None) -> int:
     shrink.add_argument("--force", action="store_true", help="run even under critical memory pressure")
 
     args, passthrough = parser.parse_known_args(argv)
+    # After parsing, so --help and --version answer anywhere; before any command does work.
+    reason = unsupported_platform()
+    if reason:
+        print(f"voice: {reason}", file=sys.stderr)
+        return UNSUPPORTED
     if passthrough and (args.command != "chat" or args.toggle):
         parser.error(f"unrecognized arguments: {' '.join(passthrough)}")
     if args.command == "chat":
