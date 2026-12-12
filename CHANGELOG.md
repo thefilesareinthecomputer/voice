@@ -4,6 +4,10 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Changed
+
+- The default voice is now `am_onyx`, still with the `steel` robot effect at full strength. For the previous default, set `VOICE_NAME=river`.
+
 ## [0.4.0] - 2026-12-12
 
 ### Added

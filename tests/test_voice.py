@@ -914,7 +914,7 @@ class TestSpeak(TempState):
             self.assertEqual(speak.settings(), ("am_michael", 1.2, "a"))
             self.assertEqual(speak.settings("bf_emma", 0.9), ("bf_emma", 0.9, "b"))
         with mock.patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(speak.settings(), ("af_river", 1.0, "a"))
+            self.assertEqual(speak.settings(), ("am_onyx", 1.0, "a"))
 
     def test_a_voice_can_be_named_by_its_short_name(self) -> None:
         listed = ["af_heart", "am_fenrir", "am_santa", "bf_emma", "em_santa"]
