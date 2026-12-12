@@ -89,25 +89,25 @@ uv export --format requirements-txt --no-hashes --no-dev --no-emit-project --all
 
 CI also holds the version to these rules:
 
-- **On `develop`, the version is a dev release.** For example `0.4.0.dev1`, so a build from `develop` never reports a release's version. The `dev-version` job refuses a pull request into `develop` without `.dev`.
+- **On `develop`, the version is a dev release.** For example `0.4.2.dev1`, the patch after the last release, so a build from `develop` never reports a release's version. The `dev-version` job refuses a pull request into `develop` without `.dev`.
 - **A pull request into `main` carries a final version higher than `main`'s, and a current `constraints.txt`.** The `version` job checks both.
 
 To release:
 
-1. On `develop`, run `uv version --bump stable` (`0.4.0.dev1` -> `0.4.0`). For a fix-only release, set the version outright instead (`uv version 0.3.1`), since `--bump patch` on a dev version skips ahead.
+1. The maintainer decides whether the release is a patch, minor or major release. On `develop`, set it: `uv version --bump stable` for a patch (`0.4.2.dev1` -> `0.4.2`), `uv version --bump minor` for a minor (-> `0.5.0`), or `uv version --bump major` for a major (-> `1.0.0`). Don't use `--bump patch` here: on a dev version it skips ahead (-> `0.4.3`).
 2. In `CHANGELOG.md`, rename `[Unreleased]` to `[X.Y.Z] - YYYY-MM-DD`, and add an empty `[Unreleased]` above it.
 3. In the README, change the version in the GitHub install command and in "Installing by hand" to the new tag.
 4. Commit as `Release vX.Y.Z`, push `develop`, and open a pull request from `develop` to `main` titled `Release: vX.Y.Z <summary>`. Record the manual checks in it (see "Tested" above).
 5. Once CI passes, the maintainer merges it. GitHub allows only a merge commit, and its subject is the pull request's title.
 6. After the tests pass on `main`, CI tags `vX.Y.Z` and publishes the GitHub release.
-7. Fast-forward `develop` to `main`, then set the next dev version:
+7. Fast-forward `develop` to `main`, then move it to the next patch's dev version (`0.4.1` -> `0.4.2.dev1`). This presumes nothing about the next release's size; step 1 sets that.
 
 ```bash
 git switch develop
 git fetch origin
 git merge --ff-only origin/main
-uv version --bump minor --bump dev
-git commit -am "Start vX.Y+1.0.dev1"
+uv version --bump patch --bump dev
+git commit -am "Start vX.Y.Z+1.dev1"
 git push origin develop
 ```
 

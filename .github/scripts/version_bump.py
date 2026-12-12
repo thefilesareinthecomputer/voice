@@ -12,10 +12,13 @@ is never mistaken for a release. `show` prints the version, which the release jo
 the tag v<version>.
 
 Versions are MAJOR.MINOR.PATCH, or MAJOR.MINOR.PATCH.devN on develop, and a dev release sorts
-before its final version (0.5.0.dev1 < 0.5.0). The uv commands for each step:
-  after a release, on develop:  uv version --bump minor --bump dev     (0.5.0 -> 0.6.0.dev1)
-  in the release PR:            uv version --bump stable               (0.6.0.dev1 -> 0.6.0)
-  a fix-only release:           uv version 0.5.1                       (set it outright)
+before its final version (0.5.0.dev1 < 0.5.0). After a release, develop moves to the next
+patch's dev release, which presumes nothing about the next release's size; the maintainer
+picks major, minor or patch in the release PR. The uv commands for each step:
+  after a release, on develop:  uv version --bump patch --bump dev     (0.4.1 -> 0.4.2.dev1)
+  a patch release:              uv version --bump stable               (0.4.2.dev1 -> 0.4.2)
+  a minor release:              uv version --bump minor                (0.4.2.dev1 -> 0.5.0)
+  a major release:              uv version --bump major                (0.4.2.dev1 -> 1.0.0)
 
 Exit codes: 0 ok, 1 the version breaks the rule (the message says how to fix it), 2 a file is
 unreadable or a version is not in one of the two forms.
@@ -67,14 +70,14 @@ def check(base: Path, head: Path) -> tuple[bool, str]:
     if new.is_dev:
         return False, (
             f"version is {new}, a dev release; a pull request into main is a release, so set the "
-            "final version: uv version --bump stable (or, for a fix-only release, uv version X.Y.Z), "
-            "then commit pyproject.toml and uv.lock"
+            "final version: uv version --bump stable for a patch release, uv version --bump minor "
+            "or uv version --bump major for a bigger one, then commit pyproject.toml and uv.lock"
         )
     if new > old:
         return True, f"version {old} -> {new}"
     return False, (
         f"version is {new} and main is at {old}; a release must raise it: uv version --bump stable "
-        "on develop's dev version, or uv version X.Y.Z, then commit pyproject.toml and uv.lock"
+        "on develop's dev version, or --bump minor or --bump major, then commit pyproject.toml and uv.lock"
     )
 
 
@@ -84,8 +87,8 @@ def check_dev(pyproject: Path) -> tuple[bool, str]:
     if version.is_dev:
         return True, f"version {version} is a dev release"
     return False, (
-        f"version is {version}, a final version; develop carries the next version as a dev "
-        "release, so run: uv version --bump minor --bump dev, then commit pyproject.toml and uv.lock"
+        f"version is {version}, a final version; develop carries the next patch as a dev "
+        "release, so run: uv version --bump patch --bump dev, then commit pyproject.toml and uv.lock"
     )
 
 

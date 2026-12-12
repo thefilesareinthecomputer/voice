@@ -4,6 +4,10 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Changed
+
+- After a release, `develop` moves to the next patch's dev version (`0.4.1` -> `0.4.2.dev1`) instead of the next minor's, and the maintainer picks patch, minor or major when releasing. See "Branches and releases" in CONTRIBUTING.md.
+
 ## [0.4.1] - 2026-12-12
 
 ### Changed
