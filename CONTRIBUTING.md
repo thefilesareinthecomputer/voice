@@ -6,7 +6,7 @@ For anything bigger than a small fix, open an issue first and agree on the chang
 
 ## Setting up
 
-You need an Apple Silicon Mac, Python 3.12 and [uv](https://docs.astral.sh/uv/).
+You need an Apple Silicon Mac, Python 3.12 and [uv](https://docs.astral.sh/uv/) 0.13. The repo locks and builds with one uv version: CI pins 0.13.13, and `[tool.uv] required-version` in `pyproject.toml` makes any uv outside 0.13 refuse to write the lock. Installing `voice` works with any recent uv.
 
 ```bash
 git clone https://github.com/thefilesareinthecomputer/voice.git && cd voice
@@ -17,29 +17,28 @@ uv run ruff check
 
 ## Running your changes
 
-Install `voice` editable from the clone once, pinned to the lock as in the README. The `voice` command on your PATH then runs the code in this folder:
+Run the working tree with `uv run voice` in the clone. The `voice` command on your PATH stays on its release (see Install in the README), so your edits never reach it:
 
 ```bash
-uv export --frozen --no-dev --no-emit-project --output-file requirements.txt
-uv tool install --editable --constraints requirements.txt .
-voice setup
+uv run voice speak "testing"
+uv run voice chat
 ```
 
-Don't run `./install.sh` in a development clone. It installs a copy over the editable install, and your edits stop reaching `voice` until you run the editable install again. To see which one you have, run `grep editable "$(uv tool dir)/voice/uv-receipt.toml"`; it prints a line only for an editable install.
+`uv run voice chat` runs this folder's code throughout: the hooks it gives the agent call the clone's own Python. The background speaker is shared, though. One started by the released `voice` keeps serving `uv run voice speak` until you run `uv run voice speak --release`.
 
-**After you change code.** The next `voice` command you start runs the new code. A running `voice chat` and the background speaker keep the old code, so quit `voice chat` and start it again (`voice chat --continue` resumes the conversation), and run `voice speak --release`.
+**After you change code.** The next `uv run voice` command runs the new code. A running `voice chat` and the background speaker keep the old code, so quit `voice chat` and start it again (`voice chat --continue` resumes the conversation), and run `uv run voice speak --release`.
 
-**After you pull.** Run:
+**If a pull changed `REVISIONS`** in `src/voice/models.py`, run `uv run voice setup` to download the new models.
+
+**A test build** of `develop`, to try it as an installed tool before a release, needs a clean tree, untracked files included:
 
 ```bash
-git pull
-uv export --frozen --no-dev --no-emit-project --output-file requirements.txt
-uv tool install --editable --constraints requirements.txt .
+test -z "$(git status --porcelain)" && uv tool install --reinstall . -c constraints.txt
 ```
 
-Code changes reach `voice` without the last two commands. They pick up new package versions from `uv.lock` and the version `voice --version` prints. They are safe to run when nothing changed. `uv run` updates the clone's own environment for the tests by itself.
+`voice --version` then shows the `.devN` version. Go back to the release with `./install.sh`.
 
-If the pull changed `REVISIONS` in `src/voice/models.py`, run `voice setup` to download the new models. Then restart `voice chat` and the speaker as above.
+Don't install with `-e`: an editable install follows every edit and branch switch, so the `voice` your shortcuts and agents run changes under them.
 
 ## What every change needs
 
@@ -73,34 +72,46 @@ Dependabot updates are tested and staged on `develop`:
   passing CI is not enough. Before the release, run `voice speak`, `voice listen` and
   `voice chat` for real, and say so in the release pull request.
 
-`main` holds releases only. GitHub enforces this for everyone, admins included:
+Dependabot updates `uv.lock` but not `constraints.txt`. After merging its uv updates, regenerate `constraints.txt` on `develop` and commit it:
 
-- `main` changes only through a pull request.
+```bash
+uv export --format requirements-txt --no-hashes --no-dev --no-emit-project --all-extras --no-header --quiet -o constraints.txt
+```
+
+`constraints.txt` holds the lock's run-time pins for installs, because `uv tool install` ignores `uv.lock`. `--no-hashes`, because `uv tool install -c` doesn't check hashes in a constraints file. `--no-dev`, so a dev-tool update doesn't make it stale.
+
+`main` holds releases only, and every merge into `main` is a release. GitHub enforces this for everyone, admins included:
+
+- `main` changes only through a pull request, merged with a merge commit.
 - The `test` and `audit` CI checks must pass first, and CodeQL must report no high or critical
   security alert and no error-level alert.
 - `main` can't be force-pushed or deleted. Neither can `develop`.
 
-To release version `X.Y.Z`:
+CI also holds the version to these rules:
 
-1. On `develop`, set `version = "X.Y.Z"` in `pyproject.toml` and run `uv lock`.
+- **On `develop`, the version is a dev release.** For example `0.4.0.dev1`, so a build from `develop` never reports a release's version. The `dev-version` job refuses a pull request into `develop` without `.dev`.
+- **A pull request into `main` carries a final version higher than `main`'s, and a current `constraints.txt`.** The `version` job checks both.
+
+To release:
+
+1. On `develop`, run `uv version --bump stable` (`0.4.0.dev1` -> `0.4.0`). For a fix-only release, set the version outright instead (`uv version 0.3.1`), since `--bump patch` on a dev version skips ahead.
 2. In `CHANGELOG.md`, rename `[Unreleased]` to `[X.Y.Z] - YYYY-MM-DD`, and add an empty `[Unreleased]` above it.
-3. Commit as `Release vX.Y.Z`, push `develop`, and open a pull request from `develop` to `main` with the same title.
-4. Once CI passes, the maintainer merges it with a merge commit.
-5. Tag the merge commit on `main` and push the tag:
-
-```bash
-git fetch origin
-git tag -a vX.Y.Z -m "voice vX.Y.Z" origin/main
-git push origin vX.Y.Z
-```
-
-6. Fast-forward `develop` to `main`, so `develop` holds the merge commit and the tag:
+3. In the README, change the version in the GitHub install command and in "Installing by hand" to the new tag.
+4. Commit as `Release vX.Y.Z`, push `develop`, and open a pull request from `develop` to `main` titled `Release: vX.Y.Z <summary>`. Record the manual checks in it (see "Tested" above).
+5. Once CI passes, the maintainer merges it with a merge commit whose subject is the pull request's title, never squash or rebase.
+6. After the tests pass on `main`, CI tags `vX.Y.Z` and publishes the GitHub release.
+7. Fast-forward `develop` to `main`, then set the next dev version:
 
 ```bash
 git switch develop
+git fetch origin
 git merge --ff-only origin/main
+uv version --bump minor --bump dev
+git commit -am "Start vX.Y+1.0.dev1"
 git push origin develop
 ```
+
+An urgent fix takes the same route. Revert or finish unready work on `develop`, fix it there, and release at once.
 
 Versions follow [Semantic Versioning](https://semver.org/).
 

@@ -1322,6 +1322,27 @@ class TestCli(unittest.TestCase):
         self.assertEqual(raised.exception.code, 0)
         self.assertTrue(out.getvalue().startswith("voice "))
 
+    def test_another_platform_is_refused_at_startup_naming_why(self) -> None:
+        for system, machine in (("win32", "AMD64"), ("linux", "x86_64"), ("darwin", "x86_64")):
+            with self.subTest(system=system, machine=machine), mock.patch.object(cli.sys, "platform", system), \
+                    mock.patch.object(cli.platform, "machine", return_value=machine), \
+                    mock.patch("voice.speak.run") as run, \
+                    contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(cli.main(["speak", "hi"]), cli.UNSUPPORTED)
+            run.assert_not_called()
+            self.assertEqual(out.getvalue(), "")
+            self.assertIn("voice runs only on a Mac with Apple Silicon", err.getvalue())
+            self.assertIn(f"this computer is {system} on {machine}", err.getvalue())
+        # --help and --version still answer there
+        with mock.patch.object(cli.sys, "platform", "win32"), mock.patch.object(cli.platform, "machine",
+                                                                               return_value="AMD64"):
+            for argv in (["--help"], ["--version"], ["speak", "--help"]):
+                with self.subTest(argv=argv), contextlib.redirect_stdout(io.StringIO()) as out, \
+                        self.assertRaises(SystemExit) as raised:
+                    cli.main(argv)
+                self.assertEqual(raised.exception.code, 0)
+                self.assertTrue(out.getvalue())
+
     def test_warm_and_release_take_no_text_and_need_no_stdin(self) -> None:
         with mock.patch("voice.speak.run", return_value=0) as run, mock.patch("sys.stdin", io.StringIO("")):
             self.assertEqual(cli.main(["speak", "--warm"]), 0)

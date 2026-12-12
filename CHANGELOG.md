@@ -7,9 +7,13 @@ All notable changes to this project are listed here. The format follows [Keep a 
 ### Added
 
 - `voice chat` no longer opens the microphone when the agent says it is still working and will report back, such as while background agents run. The voice chat note asks the agent to end such a reply with `<speak wait>`; that line is read aloud and the microphone stays closed until the next reply. Control+Q opens it sooner, and after 15 minutes with no report it opens on its own. This needs a harness that starts a turn on its own when background work ends, as Claude Code does.
+- Releases are tagged and published by CI, and each carries `constraints.txt`, the package versions its tests ran against. `voice` installs straight from GitHub too, pinned to a release: see Install in the README.
+- Every command refuses at startup with exit 5 on a computer that isn't a Mac with Apple Silicon, and says why. Before, only `install.sh` checked, so an install from GitHub failed later and less clearly.
 
 ### Changed
 
+- `./install.sh` installs the newest release, built from its tag, instead of the files in the folder, so the checkout can change or switch branches without affecting `voice`. `./install.sh v<version>` installs a given release, and an older one rolls back. Update with `./install.sh` alone; `git pull` is no longer needed.
+- Development runs the working tree with `uv run voice` instead of an editable install, and needs uv 0.13 (see CONTRIBUTING.md). `develop` now carries a dev version, such as `0.4.0.dev1`.
 - `voice chat` waits four seconds of quiet before ending your turn, up from three. `--silence` still sets it.
 - `voice chat` writes one `take:` line per turn to `chat.log` with the take's length and levels (never what was said), so the speech level can be tuned from real numbers.
 

@@ -1,9 +1,18 @@
 name: ci
 
+# Work lands on develop, which carries the next version as a dev release (X.Y.Z.devN); the
+# dev-version job holds every PR into develop to that. main changes only by a release PR from
+# develop: the version job makes it a final version higher than main's with a current
+# constraints.txt, and after the merge the release job tags v<version> and publishes it once
+# the tests pass. Install a release with:
+#   uv tool install git+https://github.com/thefilesareinthecomputer/voice@v<version> \
+#     -c https://raw.githubusercontent.com/thefilesareinthecomputer/voice/v<version>/constraints.txt
+
 on:
   push:
-    branches: [main]  # other branches run through their pull request, so each job runs once
-    paths-ignore: [README.md, CHANGELOG.md]
+    # Other branches run through their pull request, so each job runs once. No paths-ignore:
+    # every merge into main is a release, a docs-only one included, and the release job needs the tests.
+    branches: [main]
   pull_request:  # every pull request: main requires these checks, so a skipped run would block the merge
   workflow_dispatch:
   schedule:
@@ -12,6 +21,15 @@ on:
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}-${{ github.event_name }}
+  # Never cancel a run on main: it may be partway through publishing a release.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  # The one uv this repo locks and builds with; pyproject's [tool.uv] required-version covers it.
+  UV_VERSION: "0.13.13"
 
 # Actions are pinned to commit SHAs (the comment names the tag); Dependabot keeps them current.
 jobs:
@@ -26,7 +44,7 @@ jobs:
           persist-credentials: false  # nothing later in the job needs the token
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
         with:
-          version: "0.11.19"  # the uv that wrote uv.lock
+          version: ${{ env.UV_VERSION }}
       - run: uv sync --locked
       - run: uv run ruff check
       - run: uv run python -m unittest discover -s tests -v
@@ -42,10 +60,85 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
         with:
-          version: "0.11.19"  # the uv that wrote uv.lock
+          version: ${{ env.UV_VERSION }}
       - name: Known vulnerabilities in the locked dependencies
         # The export is already the full pinned list, so pip-audit checks it as-is (--no-deps)
         # without installing or resolving anything (--disable-pip).
         run: |
-          uv export --frozen --no-dev --no-emit-project --format requirements-txt --output-file requirements.txt
-          uvx pip-audit==2.10.1 --requirement requirements.txt --disable-pip --no-deps
+          uv export --frozen --no-dev --no-emit-project --format requirements-txt --output-file "$RUNNER_TEMP/requirements.txt"
+          uvx pip-audit==2.10.1 --requirement "$RUNNER_TEMP/requirements.txt" --disable-pip --no-deps
+
+  dev-version:
+    # develop never carries a final version, so a build from it is never mistaken for a release.
+    if: github.event_name == 'pull_request' && github.base_ref == 'develop'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The version is a dev release
+        run: python3 .github/scripts/version_bump.py check-dev pyproject.toml
+
+  version:
+    # Every PR into main is a release.
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: A final version, higher than main's
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git show "origin/${BASE_REF}:pyproject.toml" > "$RUNNER_TEMP/base-pyproject.toml"
+          python3 .github/scripts/version_bump.py check "$RUNNER_TEMP/base-pyproject.toml" pyproject.toml
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+      # `uv tool install` ignores uv.lock, so each release carries constraints.txt, the lock's
+      # run-time pins, and every install passes it with -c. A release must carry a current one.
+      - name: constraints.txt matches uv.lock
+        run: |
+          uv export --format requirements-txt --no-hashes --no-dev --no-emit-project --all-extras --no-header --quiet -o "$RUNNER_TEMP/constraints.txt"
+          if ! diff -u constraints.txt "$RUNNER_TEMP/constraints.txt"; then
+            echo "::error::constraints.txt is out of date with uv.lock. Regenerate it with the uv export command in CONTRIBUTING.md and commit it."
+            exit 1
+          fi
+
+  release:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d  # v10.4.0
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Decide
+        id: decide
+        run: |
+          version="$(python3 .github/scripts/version_bump.py show pyproject.toml)"
+          tag="v${version}"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/${tag}" > /dev/null; then
+            echo "::error::${tag} is already released, so this push to main is not a release. main changes only by a release PR from develop that raises the version (uv version --bump stable)."
+            exit 1
+          fi
+      - name: Build
+        run: uv build
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.decide.outputs.tag }}
+          SHA: ${{ github.sha }}
+        run: gh release create "${TAG}" dist/* --target "${SHA}" --title "${TAG}" --generate-notes

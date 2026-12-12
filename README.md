@@ -39,7 +39,7 @@ You need:
 - [uv](https://docs.astral.sh/uv/). Install it with `brew install uv`.
 - [Claude Code](https://code.claude.com/docs/en/overview), for voice chat. Codex, GitHub Copilot CLI or Pi work too, installed and signed in on their own.
 
-Then run:
+You install a release. Each one is tagged `v<version>` on the [releases page](https://github.com/thefilesareinthecomputer/voice/releases). From a clone, run:
 
 ```bash
 git clone https://github.com/thefilesareinthecomputer/voice.git
@@ -47,7 +47,7 @@ cd voice
 ./install.sh
 ```
 
-The script installs `voice` and downloads the models, about 2.9 GB, once. Then it walks you through a short setup:
+The script installs the newest release and downloads the models, about 2.9 GB, once. Then it walks you through a short setup:
 
 1. It plays a test sentence.
 2. It listens to you say a few words. Allow microphone access when macOS asks.
@@ -55,18 +55,57 @@ The script installs `voice` and downloads the models, about 2.9 GB, once. Then i
 4. It shows the keyboard shortcuts you can add, and offers to open the Shortcuts app.
 5. It offers an optional calibration. See [Calibrating the microphone](#calibrating-the-microphone).
 
-## Updating
-
-From the `voice` folder you cloned, run:
+Without a clone, install a release straight from GitHub, then run the same setup:
 
 ```bash
-git pull
+uv tool install git+https://github.com/thefilesareinthecomputer/voice@v0.4.0 \
+  -c https://raw.githubusercontent.com/thefilesareinthecomputer/voice/v0.4.0/constraints.txt
+voice setup
+```
+
+- **Either way, `voice` runs from its own copy** in uv's tool folder. `install.sh` builds the release tag, not the files in the folder, so the clone can change, switch branches or move without affecting it.
+- **`-c constraints.txt` installs the tested versions.** `uv tool install` ignores `uv.lock` and would otherwise pick the newest version of every library. Each release's `constraints.txt` pins them to the versions its tests ran against.
+- **Don't add `-e`.** An editable install runs from the clone, so a branch switch, an edit or a moved folder changes or breaks `voice`, and agent harnesses that sandbox their tools refuse it.
+- **`voice` runs only on a Mac with Apple Silicon.** Anywhere else every command refuses at startup with exit 5 and says why; `--help` and `--version` still answer.
+
+## How to drive this repo's CLI
+
+`voice --help` lists the commands, and `voice <command> --help` shows each one's options.
+
+| Command | What it does |
+|---|---|
+| `voice speak "text"` | Reads the text aloud, or the text on stdin. `--stop` stops what is playing. |
+| `voice speak --warm` | Starts the background speaker (about 450 MB), so speech starts at once. `--release` stops it and frees the memory. |
+| `voice voices` | Lists the speaking voices. Pick one with `voice speak --voice`. |
+| `voice listen` | Records until you pause, then prints the text and copies it to the clipboard. |
+| `voice listen --toggle` | Starts a recording in the background, or stops the running one and copies the text. For a keyboard shortcut. |
+| `voice chat` | Voice chat with Claude Code in this terminal. `--codex`, `--copilot`, `--pi` or `--harness PROGRAM` picks another agent. Options voice doesn't know go to the agent. |
+| `voice chat --toggle` | Turns the running voice chat's loop off or on. For a keyboard shortcut. |
+| `voice setup` | Downloads the models, then checks the speaker, the microphone and Claude Code. The only command that uses the network. |
+| `voice calibrate` | Measures the room and your voice, and tunes speech detection to this microphone. |
+| `voice shrink` | Writes a 16-bit copy of the speech-to-text model: half the size, less memory. |
+
+How to read what it prints:
+
+- **stdout** holds the result: the text `voice listen` heard, the list from `voice voices`.
+- **stderr** holds messages about the run and errors. Each error names the next thing to do.
+- **The exit code** says what happened: 0 success, 1 the command failed (the message says why), 2 a usage mistake, 3 too little free memory to load a model (`--force` loads anyway), 4 a model isn't downloaded yet (run `voice setup`), 5 this computer can't run voice. `voice chat` exits with the agent's exit code.
+
+## Updating
+
+An update installs a newer release. From the `voice` folder you cloned, run:
+
+```bash
 ./install.sh
 ```
 
-1. `git pull` downloads the new code into the folder.
-2. `./install.sh` installs it. The `voice` command is an installed copy of the folder, so it keeps running the old code until this step. The script also downloads any model the new version needs, then runs the setup steps again. You can answer no to the optional ones.
-3. Restart what is already running, which keeps the old code until it restarts. Quit any `voice chat` and start it again; `voice chat --continue` picks the conversation back up. Run `voice speak --release` to stop the background speaker. `voice chat` and `voice speak --warm` start it again with the new code.
+1. `./install.sh` fetches the release tags and installs the newest release. The script also downloads any model the new version needs, then runs the setup steps again. You can answer no to the optional ones.
+2. Restart what is already running, which keeps the old code until it restarts. Quit any `voice chat` and start it again; `voice chat --continue` picks the conversation back up. Run `voice speak --release` to stop the background speaker. `voice chat` and `voice speak --warm` start it again with the new code.
+
+- **Without a clone**, run the install command from [Install](#install) with the new tag and `--reinstall`, then `voice setup`.
+- **To roll back**, install an older release: `./install.sh v<version>`, or the GitHub command with that tag.
+- **`uv tool upgrade` does not update `voice`.** A tag never moves, so it reports nothing to upgrade.
+- **Always pass `-c`.** A reinstall without it silently drops every pin and picks the newest libraries.
 
 The [CHANGELOG](CHANGELOG.md) lists what changed.
 
@@ -245,14 +284,16 @@ A local folder is an absolute path or one starting with `~`. Any other name is a
 
 ### Installing by hand
 
-`install.sh` runs these two commands, then `voice setup`:
+`install.sh` runs these commands for the release you pick, then `voice setup`:
 
 ```bash
-uv export --frozen --no-dev --no-emit-project --output-file requirements.txt
-uv tool install --reinstall-package voice --constraints requirements.txt .
+CLONE="$HOME/voice"   # where you cloned it
+git -C "$CLONE" fetch --tags
+git -C "$CLONE" show v0.4.0:constraints.txt > /tmp/voice-constraints.txt
+uv tool install --reinstall "git+file://$CLONE@v0.4.0" -c /tmp/voice-constraints.txt
 ```
 
-The first lists the exact package versions from `uv.lock`, the ones the tests and the weekly vulnerability audit use. The second installs `voice` with those versions.
+The second command takes the release's `constraints.txt`, the exact package versions from its `uv.lock` that the tests and the weekly vulnerability audit use. The third builds `voice` from the release tag with those versions, so the checkout and any work in it stay as they are.
 
 ### Memory
 
