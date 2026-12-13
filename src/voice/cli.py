@@ -86,7 +86,8 @@ def main(argv: list[str] | None = None) -> int:
     speak.add_argument("--voice", help="speaking voice, such as heart, fenrir or bf_emma (see `voice voices`); "
                        "a comma-separated list blends them, and repeating a name weights it, "
                        "so heart,heart,heart,echo is three parts heart to one part echo")
-    speak.add_argument("--speed", type=number(0.5, 2.0), help="speaking speed from 0.5 to 2.0; 1.0 is normal")
+    speak.add_argument("--speed", type=number(0.5, 2.0), help="speaking speed from 0.5 to 2.0: 1.3 (the default), "
+                       "or 1.0 for the voice's own pace; overrides VOICE_SPEED")
     speak.add_argument("--robot", type=number(0.0, 1.0), metavar="AMOUNT",
                        help="how much robot effect to mix in, from 0 (none) to 1 (the default); overrides VOICE_ROBOT")
     speak.add_argument("--robot-style", choices=("ring", "metal", "tin", "steel", "silicon", "crush"),

@@ -914,14 +914,14 @@ class TestSpeak(TempState):
             self.assertEqual(speak.settings(), ("am_michael", 1.2, "a"))
             self.assertEqual(speak.settings("bf_emma", 0.9), ("bf_emma", 0.9, "b"))
         with mock.patch.dict(os.environ, {}, clear=True):
-            self.assertEqual(speak.settings(), ("am_onyx", 1.0, "a"))
+            self.assertEqual(speak.settings(), ("am_onyx", 1.3, "a"))
 
     def test_a_voice_can_be_named_by_its_short_name(self) -> None:
         listed = ["af_heart", "am_fenrir", "am_santa", "bf_emma", "em_santa"]
         with mock.patch.object(speak, "voices", return_value=listed):
             with mock.patch.dict(os.environ, {"VOICE_NAME": "fenrir"}, clear=True):
-                self.assertEqual(speak.settings(), ("am_fenrir", 1.0, "a"))
-                self.assertEqual(speak.settings("Emma"), ("bf_emma", 1.0, "b"))
+                self.assertEqual(speak.settings(), ("am_fenrir", speak.DEFAULT_SPEED, "a"))
+                self.assertEqual(speak.settings("Emma"), ("bf_emma", speak.DEFAULT_SPEED, "b"))
             with mock.patch.dict(os.environ, {"VOICE_NAME": "santa"}, clear=True), \
                     self.assertRaises(SystemExit) as caught:
                 speak.settings()
@@ -931,7 +931,8 @@ class TestSpeak(TempState):
             with mock.patch.dict(os.environ, {"VOICE_NAME": "nobody"}, clear=True):
                 self.assertEqual(speak.settings()[0], "nobody")  # voice_file reports it
             # a blend resolves each name and reads with its first voice's pronunciation
-            self.assertEqual(speak.settings("emma, heart,fenrir"), ("bf_emma,af_heart,am_fenrir", 1.0, "b"))
+            self.assertEqual(speak.settings("emma, heart,fenrir"),
+                             ("bf_emma,af_heart,am_fenrir", speak.DEFAULT_SPEED, "b"))
 
     def test_a_voice_plays_from_the_loaded_models_own_folder_and_nowhere_else(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
