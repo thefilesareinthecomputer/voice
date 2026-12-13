@@ -33,6 +33,7 @@ ROBOT_STYLES = ("ring", "metal", "tin", "steel", "silicon", "crush")  # see `rob
 PLAY_LATENCY = 0.15
 # The out-of-the-box sound: a sci-fi comms voice, so listeners remember they are hearing a machine.
 DEFAULT_VOICE, DEFAULT_ROBOT, DEFAULT_ROBOT_STYLE = "am_onyx", 1.0, "steel"
+DEFAULT_SPEED = 1.3  # onyx at 1.0 sounds slow
 
 
 def stop_previous() -> None:
@@ -64,7 +65,7 @@ def settings(voice: str | None = None, speed: float | None = None) -> tuple[str,
     if speed is None:
         low, high = SPEED_RANGE
         try:
-            speed = float(os.environ.get("VOICE_SPEED", "1.0"))
+            speed = float(os.environ.get("VOICE_SPEED", DEFAULT_SPEED))
         except ValueError:
             speed = math.nan
         if not (math.isfinite(speed) and low <= speed <= high):

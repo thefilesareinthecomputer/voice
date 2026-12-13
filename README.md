@@ -58,8 +58,8 @@ The script installs the newest release and downloads the models, about 2.9 GB, o
 Without a clone, install a release straight from GitHub, then run the same setup:
 
 ```bash
-uv tool install git+https://github.com/thefilesareinthecomputer/voice@v0.4.1 \
-  -c https://raw.githubusercontent.com/thefilesareinthecomputer/voice/v0.4.1/constraints.txt
+uv tool install git+https://github.com/thefilesareinthecomputer/voice@v0.4.2 \
+  -c https://raw.githubusercontent.com/thefilesareinthecomputer/voice/v0.4.2/constraints.txt
 voice setup
 ```
 
@@ -276,7 +276,7 @@ Measured on an M1 with 16 GB: Parakeet loads in about 3 s and transcribes 8 seco
 | `VOICE_STT_MODEL` | the 16-bit copy once `voice shrink` made it, else `mlx-community/parakeet-tdt-0.6b-v2` | the speech-to-text model: a Parakeet build, as a Hugging Face repo or a local folder |
 | `VOICE_TTS_MODEL` (or `VOICE_MODEL`) | `mlx-community/Kokoro-82M-bf16` | the text-to-speech model: a Kokoro build, as a repo or a folder; the voices come from its `voices` folder |
 | `VOICE_NAME` | `am_onyx` | the speaking voice, by full or short name (`onyx`), or a comma-separated blend; `--voice` overrides it |
-| `VOICE_SPEED` | `1.0` | the speaking speed, from 0.5 to 2.0; `--speed` overrides it |
+| `VOICE_SPEED` | `1.3` | the speaking speed, from 0.5 to 2.0, where 1.0 is the voice's own pace; `--speed` overrides it |
 | `VOICE_ROBOT` | `1` | how much robot effect to mix in, from 0 (none) to 1; `--robot` overrides it |
 | `VOICE_ROBOT_STYLE` | `steel` | the robot effect: `ring`, `metal`, `tin`, `steel`, `silicon` or `crush`; `--robot-style` overrides it |
 
@@ -289,8 +289,8 @@ A local folder is an absolute path or one starting with `~`. Any other name is a
 ```bash
 CLONE="$HOME/voice"   # where you cloned it
 c="$(mktemp)" && git -C "$CLONE" fetch --tags \
-  && git -C "$CLONE" show v0.4.1:constraints.txt > "$c" \
-  && uv tool install --reinstall "git+file://$CLONE@v0.4.1" -c "$c"; rm -f "$c"
+  && git -C "$CLONE" show v0.4.2:constraints.txt > "$c" \
+  && uv tool install --reinstall "git+file://$CLONE@v0.4.2" -c "$c"; rm -f "$c"
 ```
 
 It copies the release's `constraints.txt`, the exact package versions from its `uv.lock` that the tests and the weekly vulnerability audit use, into a temporary file. Then it builds `voice` from the release tag with those versions, so the checkout and any work in it stay as they are. Each step runs only if the one before it worked, and the temporary file is removed either way.

@@ -57,9 +57,10 @@ class Check(unittest.TestCase):
         self.assertIn("not MAJOR.MINOR.PATCH", err)
 
     def test_a_release_pr_must_carry_a_final_version(self):
-        code, _, err = self._main("check", str(self._pyproject("a", "0.4.2")), str(self._pyproject("b", "0.5.0.dev1")))
+        code, _, err = self._main("check", str(self._pyproject("a", "0.4.1")), str(self._pyproject("b", "0.4.2.dev1")))
         self.assertEqual(code, 1)
         self.assertIn("uv version --bump stable", err)
+        self.assertIn("uv version --bump minor", err)
 
     def test_the_stable_bump_of_a_dev_release_passes_against_main(self):
         code, out, _ = self._main("check", str(self._pyproject("a", "0.4.2")), str(self._pyproject("b", "0.5.0")))
@@ -72,7 +73,8 @@ class Check(unittest.TestCase):
         self.assertIn("0.5.0.dev1 is a dev release", out)
         code, _, err = self._main("check-dev", str(self._pyproject("b", "0.5.0")))
         self.assertEqual(code, 1)
-        self.assertIn("uv version --bump minor --bump dev", err)
+        self.assertIn("uv version --bump patch --bump dev", err)
+        self.assertNotIn("--bump minor --bump dev", err)
 
     def test_a_dev_release_sorts_before_its_final_version(self):
         pairs = (("a", "0.5.0.dev1"), ("b", "0.5.0"))
