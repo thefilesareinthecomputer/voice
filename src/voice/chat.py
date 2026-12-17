@@ -593,8 +593,8 @@ class Terminal:
             self.pid = 0
 
 
-# The hook side: Claude Code, Codex or Copilot runs `voice chat --hook` for each event, and it forwards the
-# event to the session over a socket whose path the session put in the environment.
+# The hook side: Claude Code, Codex, Copilot or Antigravity runs `voice chat --hook` for each event, and it
+# forwards the event to the session over a socket whose path the session put in the environment.
 
 def event_socket_path() -> Path:
     return state.STATE / f"chat-{os.getpid()}.sock"
@@ -608,7 +608,7 @@ def unsent_path() -> Path:
 def event(payload: Any) -> tuple | None:
     """The session event for a payload, or None for one the loop ignores. A payload is either a
     contract event (docs/harness-contract.md) or a hook payload in Claude Code's format, which
-    Claude Code, Codex and Copilot all send through `voice chat --hook`."""
+    the hooks of Claude Code, Codex, Copilot and Antigravity all send through `voice chat --hook`."""
     if not isinstance(payload, dict):
         return None
     if "event" in payload:
@@ -663,8 +663,9 @@ def hook() -> int:
         payload = json.loads(sys.stdin.read(serve.MAX_REQUEST))
         if not isinstance(payload, dict):
             return 0
-        if name == "copilot" and payload.get("hook_event_name") == "Stop":
-            payload["last_assistant_message"] = harness.transcript_reply(payload.get("transcript_path"))
+        payload = harness.hook_payload(name, payload)
+        if payload is None:
+            return 0  # an event of the harness's that the loop has no use for
         keep = ("hook_event_name", "last_assistant_message", "message", "prompt", "tool_name", "notification_type")
         message = json.dumps({k: payload[k] for k in keep if k in payload}).encode() + b"\n"
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:

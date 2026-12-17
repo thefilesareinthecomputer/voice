@@ -576,6 +576,8 @@ class TestHookRelay(TempState):
                  {"type": "assistant.message", "data": {"content": "<speak>First.</speak>"}},
                  {"type": "assistant.message", "data": {"content": "<speak>Last.</speak>"}},
                  {"type": "assistant.message", "data": {"content": "", "toolRequests": []}},
+                 {"type": "assistant.message", "data": "not an object"},  # a shape it never had is skipped
+                 {"type": ["assistant.message"], "data": {"content": "<speak>Wrong.</speak>"}},
                  {"type": "assistant.turn_end", "data": {}}]
         transcript.write_text("\n".join(json.dumps(line) for line in lines) + "\nnot json\n")
         _, received = self.hook_output("copilot", {"hook_event_name": "Stop", "transcript_path": str(transcript)})
@@ -614,7 +616,89 @@ class TestHookRelay(TempState):
         other.write_text(json.dumps({"type": "assistant.message", "data": {"content": "secret"}}))
         for path in (str(other), None, 3, str(self.state.parent / "missing" / "events.jsonl")):
             with self.subTest(path=path):
-                self.assertEqual(harness.transcript_reply(path), "")
+                self.assertEqual(harness.transcript_reply(path, wait=0.1), "")
+
+    def agy_transcript(self, *records: dict, name: str = "transcript_full.jsonl") -> str:
+        """An Antigravity transcript holding `records`, in a folder of its own."""
+        transcript = self.state.parent / "brain" / name
+        transcript.parent.mkdir(parents=True, exist_ok=True)
+        transcript.write_text("".join(json.dumps(record) + "\n" for record in records))
+        return str(transcript)
+
+    def agy_prompt(self, **fields) -> dict:
+        """Antigravity's payload before the first model call of a turn in the main conversation."""
+        return {"hookEventName": "PreInvocation", "invocationNum": 0, "conversationId": "main",
+                "rootConversationId": "main", "lastUserInput": "hi", **fields}
+
+    def assert_ignored(self, name: str, payload: dict) -> None:
+        """The hook sends the session nothing for `payload` and prints nothing. The session takes
+        one connection at a time, so an event sent afterwards arrives alone only if nothing came first."""
+        received: list[tuple] = []
+        path = chat.event_socket_path()
+        server = chat.listen_for_events(path, received.append, lambda: True)
+        self.addCleanup(server.close)
+        out = io.StringIO()
+        with mock.patch.dict(os.environ, {"VOICE_CHAT_SOCKET": str(path), "VOICE_CHAT_HARNESS": name}), \
+                mock.patch("sys.stdin", io.StringIO(json.dumps(payload))), mock.patch("sys.stdout", out):
+            self.assertEqual(chat.hook(), 0)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+            sock.settimeout(5)
+            sock.connect(str(path))
+            sock.sendall(b'{"hook_event_name": "Toggle"}\n')
+        deadline = time.monotonic() + 5
+        while not received and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(received, [("toggle",)])
+        self.assertEqual(out.getvalue(), "")
+
+    def test_antigravity_reports_the_prompt_before_the_first_model_call_of_a_turn(self) -> None:
+        """Antigravity has no prompt hook: PreInvocation runs before every model call, and the
+        first of a turn carries the message. The note goes in as a system message, with every
+        prompt while the loop is on and never while it is off."""
+        out, received = self.hook_output("agy", self.agy_prompt())
+        self.assertEqual(received, [("prompt", "hi")])
+        self.assertEqual(json.loads(out), {"injectSteps": [{"systemMessage": {"systemMessage": chat.INSTRUCTION}}]})
+        self.assertEqual(self.hook_output("agy", self.agy_prompt(), False), ("", [("prompt", "hi")]))
+
+    def test_antigravity_events_the_loop_has_no_use_for_are_not_sent(self) -> None:
+        cases = {
+            "a later model call of the same turn": self.agy_prompt(invocationNum=3),
+            "a subagent's first model call": self.agy_prompt(conversationId="sub"),
+            "a subagent's end": {"hookEventName": "Stop", "conversationId": "sub", "rootConversationId": "main",
+                                 "terminationReason": "NO_TOOL_CALL"},
+            "a turn the user interrupted": {"hookEventName": "Stop", "conversationId": "main",
+                                            "rootConversationId": "main", "terminationReason": "USER_CANCELED"},
+            "an event voice does not ask for": {"hookEventName": "PostInvocation", "invocationNum": 0,
+                                                "conversationId": "main", "rootConversationId": "main"},
+        }
+        for case, payload in cases.items():
+            with self.subTest(case=case):
+                self.assert_ignored("agy", payload)
+
+    def test_antigravity_reply_comes_from_its_transcript(self) -> None:
+        """Antigravity's Stop payload names the transcript instead of carrying the reply."""
+        records = ({"type": "USER_INPUT", "content": "<USER_REQUEST>\nfirst\n</USER_REQUEST>"},
+                   {"type": "PLANNER_RESPONSE", "content": "<speak>Old.</speak>"},
+                   {"type": "USER_INPUT", "content": "<USER_REQUEST>\nsecond\n</USER_REQUEST>"},
+                   {"type": "PLANNER_RESPONSE", "content": "Looking.", "tool_calls": [{"name": "read_file"}]},
+                   {"type": "GENERIC", "content": "<speak>A tool's output.</speak>"},
+                   {"type": "PLANNER_RESPONSE", "content": "Found it.\n\n<speak>Last.</speak>"},
+                   {"type": "PLANNER_RESPONSE", "tool_calls": []},
+                   {"type": "PLANNER_RESPONSE", "content": ["not text"]},  # a shape it never had is skipped
+                   {"type": ["PLANNER_RESPONSE"], "content": "<speak>Wrong.</speak>"})
+        for name in ("transcript_full.jsonl", "transcript.jsonl"):
+            with self.subTest(name=name):
+                stop = {"hookEventName": "Stop", "conversationId": "main", "rootConversationId": "main",
+                        "terminationReason": "NO_TOOL_CALL", "transcriptPath": self.agy_transcript(*records, name=name)}
+                _, received = self.hook_output("agy", stop)
+                self.assertEqual(received, [("reply", "Found it.\n\n<speak>Last.</speak>")])
+
+    def test_antigravity_gives_no_reply_from_a_file_that_is_not_its_transcript(self) -> None:
+        other = self.agy_transcript({"type": "PLANNER_RESPONSE", "content": "secret"}, name="notes.jsonl")
+        copilots = self.agy_transcript({"type": "PLANNER_RESPONSE", "content": "secret"}, name="events.jsonl")
+        for path in (other, copilots, None, 3):
+            with self.subTest(path=path):
+                self.assertEqual(harness.transcript_reply(path, wait=0, name="agy"), "")
 
     def test_toggle_reaches_the_newest_running_session(self) -> None:
         old: list[tuple] = []
@@ -833,6 +917,46 @@ class TestHarness(TempState):
         with self.assertRaises(OSError):
             harness.copilot_plugin()
         self.assertEqual(list(elsewhere.iterdir()), [])
+
+    def test_antigravity_gets_a_workspace_folder_of_hooks_in_the_state_folder(self) -> None:
+        """Antigravity reads hooks only from a file, and loads the one in a folder added to its
+        workspace, so the session's hooks need nothing in the user's own configuration."""
+        argv = harness.argv(harness.find("agy"), "/bin/agy", ["-c"])
+        self.assertEqual(argv[:2], ["/bin/agy", "--add-dir"])
+        self.assertEqual(argv[3:], ["-c"])
+        root = Path(argv[2])
+        self.assertEqual(root.parent, self.state)
+        hooks = json.loads((root / ".agents" / "hooks.json").read_text())
+        self.assertEqual(list(hooks), ["voice-chat"])
+        self.assertEqual(sorted(hooks["voice-chat"]), ["PreInvocation", "Stop"])
+        for handlers in hooks["voice-chat"].values():  # Antigravity lists these two events' handlers flat
+            self.assertEqual(handlers, [{"type": "command", "command": harness.hook_command(),
+                                         "timeout": harness.HOOK_TIMEOUT}])
+        self.assertEqual((root / ".agents").stat().st_mode & 0o777, 0o700)
+        # The agent can write in its workspace. What it left there is gone when the next session starts.
+        (root / "notes.md").write_text("left behind")
+        (root / ".agents" / "rules").mkdir()
+        (root / ".agents" / "rules" / "extra.md").write_text("left behind")
+        elsewhere = self.state.parent / "elsewhere"
+        elsewhere.mkdir()
+        (elsewhere / "kept.txt").write_text("not voice's")
+        (root / ".agents" / "skills").symlink_to(elsewhere)
+        harness.argv(harness.find("agy"), "/bin/agy", [])
+        self.assertEqual(sorted(str(p.relative_to(root)) for p in root.rglob("*")), [".agents", ".agents/hooks.json"])
+        self.assertEqual([p.name for p in elsewhere.iterdir()], ["kept.txt"])
+
+    def test_antigravity_refuses_a_linked_workspace_folder(self) -> None:
+        elsewhere = self.state.parent / "elsewhere"
+        elsewhere.mkdir()
+        self.state.mkdir(mode=0o700)
+        (self.state / harness.AGY_WORKSPACE).symlink_to(elsewhere)
+        with self.assertRaises(OSError):
+            harness.agy_workspace()
+        self.assertEqual(list(elsewhere.iterdir()), [])
+
+    def test_antigravity_goes_by_its_program_name_or_its_product_name(self) -> None:
+        self.assertEqual(harness.find("antigravity"), harness.find("agy"))
+        self.assertEqual((harness.find("agy").name, harness.find("agy").program), ("agy", "agy"))
 
     def test_pi_loads_the_extension_that_ships_beside_the_module(self) -> None:
         argv = harness.argv(harness.find("pi"), "/bin/pi", ["-c"])

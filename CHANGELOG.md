@@ -4,6 +4,12 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-16
+
+### Added
+
+- `voice chat --agy` runs voice chat with Antigravity (`agy`), and `voice chat --harness antigravity` does the same. Options `voice` does not know go to it unchanged, so `voice chat --agy --continue` picks the last conversation back up. The hooks load for that session only, from a folder in voice's state folder that joins the session's workspace; nothing in `~/.gemini` changes. See "Other agents" in the README for what that means. Plain `voice chat` still runs Claude Code exactly as before.
+
 ## [0.4.2] - 2026-12-12
 
 ### Changed
@@ -143,7 +149,8 @@ All notable changes to this project are listed here. The format follows [Keep a 
 - `voice setup` downloads the default models once; every other command runs offline.
 - Each command loads one model in its own process and releases it before exiting, and refuses to load under critical memory pressure unless `--force` is given.
 
-[Unreleased]: https://github.com/thefilesareinthecomputer/voice/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/thefilesareinthecomputer/voice/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/thefilesareinthecomputer/voice/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/thefilesareinthecomputer/voice/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/thefilesareinthecomputer/voice/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/thefilesareinthecomputer/voice/compare/v0.3.0...v0.4.0

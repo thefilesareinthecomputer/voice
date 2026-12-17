@@ -6,7 +6,7 @@ A harness is the terminal program you talk to, such as Claude Code.
 A session is one running `voice chat`, which owns that terminal.
 The loop is the session's spoken mode: listen, send, speak the reply.
 The user turns it off and on with Control+Q, and it starts on.
-Claude Code, Codex, GitHub Copilot CLI and Pi are built in.
+Claude Code, Codex, GitHub Copilot CLI, Pi and Antigravity are built in.
 Any other harness can join by speaking this contract itself.
 It then needs no change to `voice`.
 
@@ -149,10 +149,10 @@ def send(event: dict, answer: bool = False) -> dict | None:
 
 ## Built-in harnesses
 
-Claude Code, Codex and Copilot report through their own hooks.
+Claude Code, Codex, Copilot and Antigravity report through their own hooks.
 Each hook runs `voice chat --hook`, which passes the payload to the session.
 Pi loads `pi_extension.ts`, which speaks this contract directly.
-The Copilot plugin goes in the state folder: `~/.local/state/claude-voice/`,
+The Copilot plugin and the Antigravity hooks folder go in the state folder: `~/.local/state/claude-voice/`,
 or `$XDG_STATE_HOME/claude-voice/` when that variable holds an absolute path.
 
 | Harness | How `voice chat` starts it |
@@ -161,3 +161,11 @@ or `$XDG_STATE_HOME/claude-voice/` when that variable holds an absolute path.
 | Codex | `-c hooks.*` options; Codex asks once to trust them |
 | Copilot CLI | `--plugin-dir` with a plugin in the state folder |
 | Pi | `-e` with `pi_extension.ts` |
+| Antigravity | `--add-dir` with a folder in the state folder that holds `.agents/hooks.json` |
+
+Antigravity has no hook for a submitted prompt.
+Its `PreInvocation` hook runs before every model call, and the first of a turn is sent as the `prompt`.
+Its `Stop` payload names the transcript, and the hook reads the reply from there.
+A subagent's events and an interrupted turn are not sent.
+The instruction goes in as a system message, which Antigravity keeps in the conversation.
+It is added with every prompt while the loop is on: added once and kept, it was followed for one reply only.
