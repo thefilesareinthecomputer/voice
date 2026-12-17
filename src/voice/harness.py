@@ -22,6 +22,7 @@ import contextlib
 import json
 import os
 import shlex
+import shutil
 import stat
 import sys
 import tempfile
@@ -110,7 +111,23 @@ def agy_workspace() -> Path:
     entry = [{"type": "command", "command": hook_command(), "timeout": HOOK_TIMEOUT}]
     hooks = {"voice-chat": {"PreInvocation": entry, "Stop": entry}}
     _write_private(root / ".agents" / "hooks.json", json.dumps(hooks, indent=2) + "\n")
+    # The agent can write in its workspace, and Antigravity loads more than hooks from a
+    # workspace folder. Whatever a past session left here must not load into this one.
+    _keep_only(root, ".agents")
+    _keep_only(root / ".agents", "hooks.json")
     return root
+
+
+def _keep_only(folder: Path, name: str) -> None:
+    """Remove everything in `folder` except the entry called `name`. A link is removed itself,
+    never followed."""
+    for entry in folder.iterdir():
+        if entry.name == name:
+            continue
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.rmtree(entry)
+        else:
+            entry.unlink()
 
 
 def _write_private(path: Path, text: str) -> None:
@@ -190,7 +207,7 @@ def prompt_note(name: str, instruction: str) -> dict:
 # types that count, and where a record keeps its text.
 TRANSCRIPTS = {
     "copilot": (("events.jsonl",), {"user.message": "user", "assistant.message": "reply"},
-                lambda record: (record.get("data") or {}).get("content")),
+                lambda record: record["data"].get("content") if isinstance(record.get("data"), dict) else None),
     "agy": (("transcript_full.jsonl", "transcript.jsonl"),
             {"USER_INPUT": "user", "PLANNER_RESPONSE": "reply"},
             lambda record: record.get("content")),
@@ -256,7 +273,8 @@ def _records(path: object, name: str) -> list[tuple[str, object]] | None:
             record = json.loads(line)
         except ValueError:
             continue  # the first line of the tail may be cut, and a line may still be being written
-        kind = kinds.get(record.get("type")) if isinstance(record, dict) else None
+        kind = record.get("type") if isinstance(record, dict) else None
+        kind = kinds.get(kind) if isinstance(kind, str) else None  # a record in no known shape is skipped
         if kind is not None:
             found.append((kind, text(record)))
     return found

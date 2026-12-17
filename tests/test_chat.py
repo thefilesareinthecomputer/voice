@@ -576,6 +576,8 @@ class TestHookRelay(TempState):
                  {"type": "assistant.message", "data": {"content": "<speak>First.</speak>"}},
                  {"type": "assistant.message", "data": {"content": "<speak>Last.</speak>"}},
                  {"type": "assistant.message", "data": {"content": "", "toolRequests": []}},
+                 {"type": "assistant.message", "data": "not an object"},  # a shape it never had is skipped
+                 {"type": ["assistant.message"], "data": {"content": "<speak>Wrong.</speak>"}},
                  {"type": "assistant.turn_end", "data": {}}]
         transcript.write_text("\n".join(json.dumps(line) for line in lines) + "\nnot json\n")
         _, received = self.hook_output("copilot", {"hook_event_name": "Stop", "transcript_path": str(transcript)})
@@ -681,7 +683,9 @@ class TestHookRelay(TempState):
                    {"type": "PLANNER_RESPONSE", "content": "Looking.", "tool_calls": [{"name": "read_file"}]},
                    {"type": "GENERIC", "content": "<speak>A tool's output.</speak>"},
                    {"type": "PLANNER_RESPONSE", "content": "Found it.\n\n<speak>Last.</speak>"},
-                   {"type": "PLANNER_RESPONSE", "tool_calls": []})
+                   {"type": "PLANNER_RESPONSE", "tool_calls": []},
+                   {"type": "PLANNER_RESPONSE", "content": ["not text"]},  # a shape it never had is skipped
+                   {"type": ["PLANNER_RESPONSE"], "content": "<speak>Wrong.</speak>"})
         for name in ("transcript_full.jsonl", "transcript.jsonl"):
             with self.subTest(name=name):
                 stop = {"hookEventName": "Stop", "conversationId": "main", "rootConversationId": "main",
@@ -929,7 +933,17 @@ class TestHarness(TempState):
             self.assertEqual(handlers, [{"type": "command", "command": harness.hook_command(),
                                          "timeout": harness.HOOK_TIMEOUT}])
         self.assertEqual((root / ".agents").stat().st_mode & 0o777, 0o700)
-        harness.argv(harness.find("agy"), "/bin/agy", [])  # a second session rewrites it in place
+        # The agent can write in its workspace. What it left there is gone when the next session starts.
+        (root / "notes.md").write_text("left behind")
+        (root / ".agents" / "rules").mkdir()
+        (root / ".agents" / "rules" / "extra.md").write_text("left behind")
+        elsewhere = self.state.parent / "elsewhere"
+        elsewhere.mkdir()
+        (elsewhere / "kept.txt").write_text("not voice's")
+        (root / ".agents" / "skills").symlink_to(elsewhere)
+        harness.argv(harness.find("agy"), "/bin/agy", [])
+        self.assertEqual(sorted(str(p.relative_to(root)) for p in root.rglob("*")), [".agents", ".agents/hooks.json"])
+        self.assertEqual([p.name for p in elsewhere.iterdir()], ["kept.txt"])
 
     def test_antigravity_refuses_a_linked_workspace_folder(self) -> None:
         elsewhere = self.state.parent / "elsewhere"
