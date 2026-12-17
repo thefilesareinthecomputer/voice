@@ -4,6 +4,10 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+
+- `voice chat --agy` runs voice chat with Antigravity (`agy`), and `voice chat --harness antigravity` does the same. Options `voice` does not know go to it unchanged, so `voice chat --agy --continue` picks the last conversation back up. The hooks load for that session only, from a folder in voice's state folder that joins the session's workspace; nothing in `~/.gemini` changes. See "Other agents" in the README for what that means. Plain `voice chat` still runs Claude Code exactly as before.
+
 ## [0.4.2] - 2026-12-12
 
 ### Changed

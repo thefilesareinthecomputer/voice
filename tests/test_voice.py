@@ -1296,6 +1296,8 @@ class TestCli(unittest.TestCase):
             (["chat", "--codex", "-c", "model=o3"], ["-c", "model=o3"], "codex"),
             (["chat", "--copilot", "--resume=abc"], ["--resume=abc"], "copilot"),
             (["chat", "--pi", "-c"], ["-c"], "pi"),
+            (["chat", "--agy", "-c"], ["-c"], "agy"),
+            (["chat", "--harness", "antigravity", "-c"], ["-c"], "antigravity"),
             (["chat", "--harness", "a1", "--resume"], ["--resume"], "a1"),
             # -- ends voice's options, so the agent gets one voice also has
             (["chat", "--codex", "--", "--force", "x"], ["--force", "x"], "codex"),

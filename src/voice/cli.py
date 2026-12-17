@@ -8,7 +8,7 @@
     voice listen           record until a pause, transcribe, print and copy to the clipboard
     voice listen --toggle  start recording in the background, or stop it and copy the text
     voice chat             talk with Claude Code hands-free in this terminal; other options go to the agent
-    voice chat --codex     the same with Codex; also --copilot, --pi, --claude, or --harness PROGRAM
+    voice chat --codex     the same with Codex; also --copilot, --pi, --agy, --claude, or --harness PROGRAM
     voice setup            download the default models once; every other command runs offline
     voice calibrate        measure the room and your voice, and tune speech detection to this microphone
     voice shrink           write a 16-bit copy of the speech-to-text model: half the size, less memory
@@ -128,7 +128,7 @@ def main(argv: list[str] | None = None) -> int:
                           allow_abbrev=False)
     agent = chat.add_mutually_exclusive_group()
     for name, title in (("claude", "Claude Code (the default)"), ("codex", "Codex"),
-                        ("copilot", "GitHub Copilot CLI"), ("pi", "Pi")):
+                        ("copilot", "GitHub Copilot CLI"), ("pi", "Pi"), ("agy", "Antigravity")):
         agent.add_argument(f"--{name}", dest="harness", action="store_const", const=name, help=f"run {title}")
     agent.add_argument("--harness", metavar="PROGRAM",
                        help="run another agent that reports to voice chat itself; see docs/harness-contract.md "
@@ -138,7 +138,7 @@ def main(argv: list[str] | None = None) -> int:
                       help="seconds of quiet that end your turn (default 4)")
     chat.add_argument("--toggle", action="store_true",
                       help="turn the loop of the running voice chat off or on; for a global keyboard shortcut")
-    # run by the agent's hooks (Claude Code, Codex, Copilot), not by hand
+    # run by the agent's hooks (Claude Code, Codex, Copilot, Antigravity), not by hand
     chat.add_argument("--hook", action="store_true", help=argparse.SUPPRESS)
 
     sub.add_parser("setup", help="download the models, then check the speaker, microphone and Claude Code")

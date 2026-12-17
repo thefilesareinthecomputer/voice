@@ -1,7 +1,7 @@
 <h1 align="center">voice</h1>
 
 <p align="center">
-  Voice chat with Claude Code, Codex, Copilot CLI or Pi, dictate into any app, and have text read aloud. All speech processing runs offline on your Mac.
+  Voice chat with Claude Code, Codex, Copilot CLI, Pi or Antigravity, dictate into any app, and have text read aloud. All speech processing runs offline on your Mac.
 </p>
 
 <p align="center">
@@ -23,7 +23,7 @@
 
 `voice` is a small command-line tool for Apple Silicon Macs. It does three things:
 
-- `voice chat` is voice chat with your coding agent: Claude Code, Codex, GitHub Copilot CLI or Pi. You speak, and the agent answers out loud.
+- `voice chat` is voice chat with your coding agent: Claude Code, Codex, GitHub Copilot CLI, Pi or Antigravity. You speak, and the agent answers out loud.
 - `voice listen` turns your speech into text, from a keyboard shortcut in any app.
 - `voice speak` reads text aloud.
 
@@ -37,7 +37,7 @@ You need:
 
 - A Mac with Apple Silicon (M1 or newer), with about 3 GB of free disk space.
 - [uv](https://docs.astral.sh/uv/). Install it with `brew install uv`.
-- [Claude Code](https://code.claude.com/docs/en/overview), for voice chat. Codex, GitHub Copilot CLI or Pi work too, installed and signed in on their own.
+- [Claude Code](https://code.claude.com/docs/en/overview), for voice chat. Codex, GitHub Copilot CLI, Pi or Antigravity work too, installed and signed in on their own.
 
 You install a release. Each one is tagged `v<version>` on the [releases page](https://github.com/thefilesareinthecomputer/voice/releases). From a clone, run:
 
@@ -79,7 +79,7 @@ voice setup
 | `voice voices` | Lists the speaking voices. Pick one with `voice speak --voice`. |
 | `voice listen` | Records until you pause, then prints the text and copies it to the clipboard. |
 | `voice listen --toggle` | Starts a recording in the background, or stops the running one and copies the text. For a keyboard shortcut. |
-| `voice chat` | Voice chat with Claude Code in this terminal. `--codex`, `--copilot`, `--pi` or `--harness PROGRAM` picks another agent. Options voice doesn't know go to the agent. |
+| `voice chat` | Voice chat with Claude Code in this terminal. `--codex`, `--copilot`, `--pi`, `--agy` or `--harness PROGRAM` picks another agent. Options voice doesn't know go to the agent. |
 | `voice chat --toggle` | Turns the running voice chat's loop off or on. For a keyboard shortcut. |
 | `voice setup` | Downloads the models, then checks the speaker, the microphone and Claude Code. The only command that uses the network. |
 | `voice calibrate` | Measures the room and your voice, and tunes speech detection to this microphone. |
@@ -139,6 +139,7 @@ Pick the agent with a flag. Everything else works the same way.
 voice chat --codex
 voice chat --copilot
 voice chat --pi
+voice chat --agy
 ```
 
 `voice chat` with no flag runs Claude Code, and so does `voice chat --claude`. Options `voice` doesn't know go to the agent unchanged, so each agent's own way to pick up a conversation works:
@@ -149,10 +150,12 @@ voice chat --pi
 | Codex | `voice chat --codex resume --last` | `voice chat --codex resume` |
 | Copilot CLI | `voice chat --copilot --continue` | `voice chat --copilot --resume` |
 | Pi | `voice chat --pi --continue` | `voice chat --pi --resume` |
+| Antigravity | `voice chat --agy --continue` | `voice chat --agy --conversation ID` |
 
 - **Codex** asks you to trust the voice chat hooks the first time. Choose to trust them, or the loop never hears back from Codex. It asks again after an update changes the hook command. `voice chat` sets Codex's `UserPromptSubmit` and `Stop` hooks with `-c` for that session, which may replace hooks of your own for those two events in `~/.codex/config.toml`. If you have any, check that they still run.
 - **Copilot CLI** loads a small plugin that `voice chat` writes to `copilot-plugin/` in the state folder (see Files under Privacy). Nothing in `~/.copilot` changes.
 - **Pi** loads the extension that ships with `voice`. Nothing in `~/.pi` changes.
+- **Antigravity** (`agy`) loads its voice chat hooks from a folder that `voice chat` writes to `agy-workspace/` in the state folder and adds to the session's workspace with `--add-dir`. Nothing in `~/.gemini` changes. The folder holds only the hooks file, and each session writes it again. Because it is part of the workspace, the agent can read and edit it as it can your project's files. Antigravity keeps what a hook adds, so each message sent while the loop is on leaves the short voice chat note in the conversation as a system message. `voice chat --harness antigravity` runs it too.
 - **Another agent** can join with `voice chat --harness PROGRAM` once it reports its prompts and replies to the session. [docs/harness-contract.md](docs/harness-contract.md) describes how.
 
 ## Dictation
@@ -313,9 +316,9 @@ Before loading a model, `voice` checks that the free memory covers it. Free memo
 - **Transcript:** the text goes to your clipboard, and to your cursor with `--paste`. In a terminal, `voice listen` also prints it. On the clipboard it is marked concealed, the [nspasteboard.org](http://nspasteboard.org) convention that tells clipboard-history apps to leave it out of their history. Notifications say how many words were heard, never what they were, because macOS keeps notification text.
 - **Universal Clipboard:** when Handoff is on, macOS can share the clipboard with your other nearby Apple devices. Turn off Handoff in **System Settings > General > AirDrop & Handoff** to keep the text on this Mac.
 - **Network:** after `voice setup`, `voice` makes no network requests. Every other command sets `HF_HUB_OFFLINE=1` before any model library is imported.
-- **Voice chat:** what you say is typed into Claude Code, or the agent you picked, as your message, so it goes wherever that agent's messages go. With Copilot CLI, the hook reads the reply back from Copilot's own session file to speak it. Until the agent reports that message, a copy stays in `~/.local/state/claude-voice/chat-<pid>.unsent.txt`, readable only by you, so a message that never arrives is not lost. The summary Claude speaks is played locally and never stored.
+- **Voice chat:** what you say is typed into Claude Code, or the agent you picked, as your message, so it goes wherever that agent's messages go. With Copilot CLI and Antigravity, the hook reads the reply back from the agent's own session file to speak it. Until the agent reports that message, a copy stays in `~/.local/state/claude-voice/chat-<pid>.unsent.txt`, readable only by you, so a message that never arrives is not lost. The summary Claude speaks is played locally and never stored.
 - **Voice chat and other programs:** any program running as you can reach a session's socket and turn its loop on, the same as `voice chat --toggle`, and the start sound plays when it does. It can also send a made-up prompt or reply, so the loop stops listening or speaks text of its choosing, or turn the loop off. While the microphone is open, any sound it hears, including speech another program plays, is typed in as your message. A leading `/`, `!` or `#` is stripped first, so it arrives as plain text and can't run a slash command, a shell command or a memory write.
-- **Files:** `voice` keeps its lock files, sockets, error logs and microphone calibration (a level per microphone name) and sound measurements (numbers only, no audio), and the voice chat plugin for Copilot CLI (`copilot-plugin/`), in `~/.local/state/claude-voice/` (under `$XDG_STATE_HOME` when that is set), a folder only you can read. `voice shrink` writes its copies to `~/.local/share/voice/models/`, each in a folder only you can read. The logs never hold a transcript. `voice` trusts a pid file only while its process is alive and holds a lock on that file, so it never signals a process that has exited.
+- **Files:** `voice` keeps its lock files, sockets, error logs and microphone calibration (a level per microphone name) and sound measurements (numbers only, no audio), and the voice chat plugin for Copilot CLI (`copilot-plugin/`) and hooks folder for Antigravity (`agy-workspace/`), in `~/.local/state/claude-voice/` (under `$XDG_STATE_HOME` when that is set), a folder only you can read. `voice shrink` writes its copies to `~/.local/share/voice/models/`, each in a folder only you can read. The logs never hold a transcript. `voice` trusts a pid file only while its process is alive and holds a lock on that file, so it never signals a process that has exited.
 
 ## Contributing
 
